@@ -1,2 +1,64 @@
-# coolony
-ESP32 Cooling Controller Inspired by termite mounds: passive airflow first,active cooling on demand
+# Coolony
+
+ESP32 greenhouse cooling controller inspired by termite mounds. Free
+passive airflow comes first; active cooling only kicks in when it has to.
+
+> Work in progress (Day 1 of 14). Simulated in Wokwi, no physical hardware yet.
+
+## Try it
+
+[Open the simulation in Wokwi](https://wokwi.com/projects/483841029977513985)
+
+## Why termites?
+
+Some African termites (*Macrotermes*) build mounds that ventilate
+themselves without any power. Daily swings between hot days and cool
+nights drive air through tunnels and porous walls, so the nest breathes
+for free ([King et al., PNAS 2015](https://doi.org/10.1073/pnas.1423242112)).
+Architect Mick Pearce borrowed the idea for the
+[Eastgate Centre](https://en.wikipedia.org/wiki/Eastgate_Centre,_Harare)
+in Harare, Zimbabwe, which reportedly uses under 10% of the energy of a
+conventional building its size.
+
+Coolony uses the same order of operations for a greenhouse:
+
+- **Passive first:** compares indoor and outdoor temperature. If outside
+  is cooler, it opens a low inlet vent and a high chimney vent, so hot
+  air rises out and cool air is drawn in.
+- **Active only when needed:** runs a PWM cooler only if airflow alone
+  can't hold the temperature.
+- **Fail-safe:** detects bad or missing sensor readings and drops into a
+  safe state instead of driving actuators on bad data.
+
+## Planned v1 architecture
+
+```text
+Indoor DHT22  ──┐                    ┌──► Inlet vent servo
+                ├──► ESP32 ──────────┼──► Chimney vent servo
+Outdoor DHT22 ──┘      ▲             ├──► Active cooler (PWM, LED stand-in)
+                       │             ├──► Buzzer (alarm ≥ 32 °C)
+Strategy switch ───────┘             ├──► OLED status display
+                                     └──► MQTT telemetry (every 10 s)
+```
+
+## Wiring (built so far)
+
+| Part          | ESP32 pin |
+|---------------|-----------|
+| Indoor DHT22  | GPIO 15   |
+| Outdoor DHT22 | GPIO 4    |
+
+## Status
+
+- [x] Day 1: dual temperature/humidity sensing with fault detection
+- [ ] Day 2: non-blocking timing + PWM cooler
+- [ ] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
+- [ ] Day 4: inlet and chimney vents
+- [ ] Day 5: OLED display + fault handling
+- [ ] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
+- [ ] Day 7: MQTT telemetry
+- [ ] Day 8: v1.0 release
+
+## License
+
+MIT. See [LICENSE](LICENSE).
