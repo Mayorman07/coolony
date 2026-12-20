@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "author": "Mayowa Olajide",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 96, "left": 331.24, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht1", "top": -172.5, "left": -187.8, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht2", "top": -172.5, "left": 4.2, "attrs": {} }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "dht1:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht1:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "dht1:SDA", "esp:15", "green", [ "v403.2", "h739.3", "v-48" ] ],
+    [ "dht2:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "dht2:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht2:SDA", "esp:4", "green", [ "v384", "h528.1", "v-76.8" ] ]
+  ],
+  "dependencies": {}
+}
