@@ -3,7 +3,7 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 1 of 14). Simulated in Wokwi, no physical hardware yet.
+> Work in progress (Day 2 of 14). Simulated in Wokwi, no physical hardware yet.
 
 ## Try it
 
@@ -47,6 +47,7 @@ Strategy switch ───────┘             ├──► OLED status di
 |---------------|-----------|
 | Indoor DHT22  | GPIO 15   |
 | Outdoor DHT22 | GPIO 4    |
+| Cooler (LED stand-in, 220 Ω in series) | GPIO 27 (PWM 5 kHz, 8-bit) |
 
 ## How cooling works (so far)
 
@@ -61,7 +62,7 @@ would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
 ## Status
 
 - [x] Day 1: dual temperature/humidity sensing with fault detection
-- [ ] Day 2: non-blocking timing + PWM cooler
+- [x] Day 2: non-blocking timing + PWM cooler
 - [ ] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
 - [ ] Day 4: inlet and chimney vents
 - [ ] Day 5: OLED display + fault handling
