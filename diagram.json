@@ -4,7 +4,13 @@
   "editor": "wokwi",
   "parts": [
     { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 96, "left": 331.24, "attrs": {} },
-    { "type": "wokwi-dht22", "id": "dht1", "top": -172.5, "left": -187.8, "attrs": {} },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": -172.5,
+      "left": -187.8,
+      "attrs": { "temperature": "36.3" }
+    },
     { "type": "wokwi-dht22", "id": "dht2", "top": -172.5, "left": 4.2, "attrs": {} },
     {
       "type": "wokwi-led",
@@ -26,14 +32,14 @@
     [ "esp:RX", "$serialMonitor:TX", "", [] ],
     [ "dht1:VCC", "esp:3V3", "red", [ "v0" ] ],
     [ "dht1:GND", "esp:GND.1", "black", [ "v0" ] ],
-    [ "dht1:SDA", "esp:15", "green", [ "v403.2", "h739.3", "v-48" ] ],
     [ "dht2:GND", "esp:GND.1", "black", [ "v0" ] ],
     [ "dht2:VCC", "esp:3V3", "red", [ "v0" ] ],
     [ "dht2:SDA", "esp:4", "green", [ "v384", "h528.1", "v-76.8" ] ],
     [ "led1:C", "esp:GND.1", "black", [ "v0" ] ],
     [ "esp:3V3", "r1:2", "red", [ "h0.15", "v-105.6" ] ],
-    [ "led1:A", "esp:27", "green", [ "v163.2", "h604.8" ] ],
-    [ "r1:1", "led1:A", "green", [ "v0" ] ]
+    [ "r1:1", "led1:A", "green", [ "v0" ] ],
+    [ "led1:A", "esp:27", "green", [ "v201.6", "h0", "v19.2" ] ],
+    [ "dht1:SDA", "esp:15", "green", [ "v412.8", "h691.3", "v-96" ] ]
   ],
   "dependencies": {}
 }
