@@ -48,6 +48,16 @@ Strategy switch ───────┘             ├──► OLED status di
 | Indoor DHT22  | GPIO 15   |
 | Outdoor DHT22 | GPIO 4    |
 
+## How cooling works (so far)
+
+The cooler's power scales with indoor temperature: off at 26 °C or
+below, full at 32 °C or above, proportional in between. If the indoor
+sensor fails, the cooler switches off (placeholder fault behaviour,
+redesigned on Day 5).
+
+The cooler is simulated with an LED. Real hardware (a fan or Peltier)
+would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
+
 ## Status
 
 - [x] Day 1: dual temperature/humidity sensing with fault detection
