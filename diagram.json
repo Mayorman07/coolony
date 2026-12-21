@@ -36,10 +36,9 @@
     [ "dht2:VCC", "esp:3V3", "red", [ "v0" ] ],
     [ "dht2:SDA", "esp:4", "green", [ "v384", "h528.1", "v-76.8" ] ],
     [ "led1:C", "esp:GND.1", "black", [ "v0" ] ],
-    [ "esp:3V3", "r1:2", "red", [ "h0.15", "v-105.6" ] ],
     [ "r1:1", "led1:A", "green", [ "v0" ] ],
-    [ "led1:A", "esp:27", "green", [ "v201.6", "h0", "v19.2" ] ],
-    [ "dht1:SDA", "esp:15", "green", [ "v412.8", "h691.3", "v-96" ] ]
+    [ "dht1:SDA", "esp:15", "green", [ "v412.8", "h691.3", "v-96" ] ],
+    [ "r1:2", "esp:27", "green", [ "v0" ] ]
   ],
   "dependencies": {}
 }
