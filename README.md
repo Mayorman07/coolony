@@ -3,7 +3,7 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 3 of 14). Simulated in Wokwi, no physical hardware yet.
+> Work in progress (Day 4 of 14). Simulated in Wokwi, no physical hardware yet.
 
 ## Try it
 
@@ -47,7 +47,9 @@ Strategy switch ───────┘             ├──► OLED status di
 |---------------|-----------|
 | Indoor DHT22  | GPIO 15   |
 | Outdoor DHT22 | GPIO 4    |
-| Cooler (LED stand-in, 220 Ω in series) | GPIO 27 (PWM 5 kHz, 8-bit) |
+| Cooler (LED stand-in, 220 Ω in series) | GPIO 27 (PWM 5 kHz, 8-bit, LEDC channel 0) |
+| Inlet vent servo (V+ 5 V) | GPIO 13 (PWM 50 Hz, 14-bit, LEDC channel 2) |
+| Chimney vent servo (V+ 5 V) | GPIO 26 (PWM 50 Hz, 14-bit, LEDC channel 3) |
 
 ## How Coolony decides (state machine)
 
@@ -68,6 +70,26 @@ the vents never open on untrusted data.
 All transitions, including the sensor-fault path, were tested manually in
 the Wokwi simulation.
 
+## Vents (servos)
+
+The inlet and chimney always move together: airflow needs both a low
+opening and a high one (the stack effect, as in a termite mound).
+
+- **Closed = 0° (500 µs pulse), open = ~90° (1500 µs pulse).** These
+  pulse widths were calibrated against the Wokwi servo, which spans
+  roughly 500–2400 µs for 0–180°.
+- **Vents close at boot**, so a reset never leaves them in an unknown
+  position.
+- **Dedicated LEDC channels:** on the ESP32, LEDC channels share timers
+  in pairs (0+1, 2+3, ...), and a timer runs at one frequency. The cooler
+  (5 kHz) gets channel 0 on its own; both servos (50 Hz) share channels
+  2+3. Automatic channel assignment could have put a servo on the
+  cooler's timer and silently changed its frequency.
+
+Real servos can draw up to ~1 A when starting or stalled, so real hardware
+needs a separate 5 V supply with its ground connected to the ESP32's
+ground.
+
 The cooler is simulated with an LED. Real hardware (a fan or Peltier)
 would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
 
@@ -76,7 +98,7 @@ would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
 - [x] Day 1: dual temperature/humidity sensing with fault detection
 - [x] Day 2: non-blocking timing + PWM cooler
 - [x] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
-- [ ] Day 4: inlet and chimney vents
+- [x] Day 4: inlet and chimney vents (servos)
 - [ ] Day 5: OLED display + fault handling
 - [ ] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
 - [ ] Day 7: MQTT telemetry
