@@ -9,9 +9,15 @@
       "id": "dht1",
       "top": -172.5,
       "left": -187.8,
-      "attrs": { "temperature": "36.3" }
+      "attrs": { "temperature": "27.8" }
     },
-    { "type": "wokwi-dht22", "id": "dht2", "top": -172.5, "left": 4.2, "attrs": {} },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht2",
+      "top": -172.5,
+      "left": 4.2,
+      "attrs": { "temperature": "30.6" }
+    },
     {
       "type": "wokwi-led",
       "id": "led1",
