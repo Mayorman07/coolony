@@ -3,7 +3,7 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 2 of 14). Simulated in Wokwi, no physical hardware yet.
+> Work in progress (Day 3 of 14). Simulated in Wokwi, no physical hardware yet.
 
 ## Try it
 
@@ -49,12 +49,24 @@ Strategy switch ───────┘             ├──► OLED status di
 | Outdoor DHT22 | GPIO 4    |
 | Cooler (LED stand-in, 220 Ω in series) | GPIO 27 (PWM 5 kHz, 8-bit) |
 
-## How cooling works (so far)
+## How Coolony decides (state machine)
 
-The cooler's power scales with indoor temperature: off at 26 °C or
-below, full at 32 °C or above, proportional in between. If the indoor
-sensor fails, the cooler switches off (placeholder fault behaviour,
-redesigned on Day 5).
+Every 2 s Coolony **senses** both temperatures, **decides** its state, then **acts**.
+
+| State | When | Vents | Cooler |
+|---|---|---|---|
+| COMFORT | Indoor temperature is fine | closed | off |
+| PASSIVE | Too warm, and outside is at least 1 °C cooler | open | off |
+| ACTIVE | 29 °C or hotter, or outside is not cooler | open if outside is cooler, else closed | proportional: 0% at 26 °C to 100% at 32 °C |
+| FAULT | Indoor sensor reading fails | closed | off (placeholder, redesigned on Day 5) |
+
+**Hysteresis (1 °C) prevents chattering:** Coolony leaves COMFORT at 27 °C
+but only returns at 26 °C, and enters ACTIVE at 29 °C but only hands back
+to PASSIVE at 28 °C. A failed outdoor reading counts as "not cooler", so
+the vents never open on untrusted data.
+
+All transitions, including the sensor-fault path, were tested manually in
+the Wokwi simulation.
 
 The cooler is simulated with an LED. Real hardware (a fan or Peltier)
 would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
@@ -63,7 +75,7 @@ would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
 
 - [x] Day 1: dual temperature/humidity sensing with fault detection
 - [x] Day 2: non-blocking timing + PWM cooler
-- [ ] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
+- [x] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
 - [ ] Day 4: inlet and chimney vents
 - [ ] Day 5: OLED display + fault handling
 - [ ] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
