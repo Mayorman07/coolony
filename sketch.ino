@@ -11,6 +11,7 @@ const uint8_t OUTDOOR_DHT_PIN   = 4;
 const uint8_t COOLER_PIN        = 27;
 const uint8_t INLET_SERVO_PIN   = 13;
 const uint8_t CHIMNEY_SERVO_PIN = 26;
+const uint8_t BUZZER_PIN = 25;
 
 // --- PWM / LEDC ---
 const uint8_t  COOLER_LEDC_CHANNEL        = 0;
@@ -23,6 +24,12 @@ const uint8_t  SERVO_PWM_RESOLUTION_BITS  = 14;
 const uint32_t SERVO_PERIOD_US            = 20000;
 const uint32_t VENT_CLOSED_PULSE_US       = 500;   // 0°
 const uint32_t VENT_OPEN_PULSE_US         = 1500;  // ~90°
+const uint8_t BUZZER_LEDC_CHANNEL = 4;
+const uint32_t BUZZER_FREQ_HZ = 2000;
+const uint8_t BUZZER_PWM_RESOLUTION_BITS = 8;
+const uint8_t ALARM_TEMP_C = 32.0;
+const uint8_t BUZZER_ON_DUTY = 128;
+const uint8_t ALARM_CLEAR_TEMP_C = 31.0;
 
 // --- Display (SSD1306, I2C) ---
 const uint8_t OLED_WIDTH_PX    = 128;
@@ -52,6 +59,7 @@ CoolonyState  currentState     = CoolonyState::COMFORT;
 int           coolerDutyValue  = 0;
 uint8_t       indoorFailCount  = 0;
 float         lastGoodIndoorC  = NAN;
+bool tempAlarm = false;
 unsigned long lastSensorReadMs = 0;
 
 // --- Hardware objects ---
@@ -93,14 +101,19 @@ void setup() {
     Serial.print("ERROR: OLED not found at I2C address 0x");
     Serial.println(OLED_I2C_ADDRESS, HEX);
   } else {
-    display.clearDisplay();               // wipe the whiteboard
+    display.clearDisplay();
     display.setTextSize(2);               // 2x size letters
     display.setTextColor(SSD1306_WHITE);  // pixels on = white
     display.setCursor(0, 0);              // top-left corner (x, y)
     display.println("Coolony");           // write it on the whiteboard
-    display.display();                    // open the curtain
+    display.display();
   }
 
+  bool buzzerAttached = ledcAttachChannel(BUZZER_PIN, BUZZER_FREQ_HZ, BUZZER_PWM_RESOLUTION_BITS, BUZZER_LEDC_CHANNEL);
+  if (!buzzerAttached) {
+    Serial.print("ERROR: Buzzer failure at GPIO ");
+    Serial.println(BUZZER_PIN);
+  }
 }
 
 void loop() {
@@ -195,6 +208,14 @@ void loop() {
     uint32_t ventPulseUs = ventsOpen ? VENT_OPEN_PULSE_US : VENT_CLOSED_PULSE_US;
     ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
     ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
+
+    if(indoorTemperature >=ALARM_TEMP_C){
+      tempAlarm = true;
+    } else if (indoorTemperature <= ALARM_CLEAR_TEMP_C){
+      tempAlarm = false;
+    }
+    bool alarmActive = currentState == CoolonyState::FAULT || tempAlarm;
+    ledcWrite(BUZZER_PIN, alarmActive ?  BUZZER_ON_DUTY : 0 );
     printReading("indoor", indoorTemperature, indoorHumidity);
     Serial.print(" | ");
     printReading("outdoor", outdoorTemperature, outdoorHumidity);
@@ -205,11 +226,14 @@ void loop() {
     Serial.print(ventsOpen ? "OPEN" : "CLOSED");
     Serial.print(" | state: ");
     Serial.print(stateName(currentState));
+    Serial.print(" | alarm: ");
+    Serial.print(alarmActive ? "ON" : "OFF");
     Serial.println();
     drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
   }
 
 }
+
 
 void printReading(const char* label, float temperature, float humidity) {
 
