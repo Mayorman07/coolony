@@ -12,6 +12,8 @@ const uint8_t COOLER_PIN        = 27;
 const uint8_t INLET_SERVO_PIN   = 13;
 const uint8_t CHIMNEY_SERVO_PIN = 26;
 const uint8_t BUZZER_PIN = 25;
+const unsigned long COOLER_CHECK_MS = 30000;
+const float COOLER_MIN_DROP_C = 0.5;
 
 // --- PWM / LEDC ---
 const uint8_t  COOLER_LEDC_CHANNEL        = 0;
@@ -27,9 +29,8 @@ const uint32_t VENT_OPEN_PULSE_US         = 1500;  // ~90°
 const uint8_t BUZZER_LEDC_CHANNEL = 4;
 const uint32_t BUZZER_FREQ_HZ = 2000;
 const uint8_t BUZZER_PWM_RESOLUTION_BITS = 8;
-const uint8_t ALARM_TEMP_C = 32.0;
 const uint8_t BUZZER_ON_DUTY = 128;
-const uint8_t ALARM_CLEAR_TEMP_C = 31.0;
+
 
 // --- Display (SSD1306, I2C) ---
 const uint8_t OLED_WIDTH_PX    = 128;
@@ -47,6 +48,8 @@ const float ACTIVE_EXIT_TEMP_C      = 28.0;
 const float OUTSIDE_COOLER_MARGIN_C = 1.0;
 const float COOLER_START_TEMP_C     = 26.0;
 const float COOLER_FULL_TEMP_C      = 32.0;
+const float ALARM_CLEAR_TEMP_C = 31.0;
+const float ALARM_TEMP_C = 32.0;
 
 // --- Fault handling ---
 const uint8_t FAULT_CONFIRM_READINGS   = 3;
@@ -61,6 +64,10 @@ uint8_t       indoorFailCount  = 0;
 float         lastGoodIndoorC  = NAN;
 bool tempAlarm = false;
 unsigned long lastSensorReadMs = 0;
+bool coolerWatchRunning = false;
+unsigned long coolerWatchStartMs = 0;
+float coolerWatchStartC = NAN;
+bool coolerSuspect = false;
 
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
@@ -205,16 +212,31 @@ void loop() {
 
     }
     ledcWrite(COOLER_PIN, coolerDutyValue);
+    if (coolerDutyValue > 0) {                 // cooler is ON
+      if (!coolerWatchRunning) {
+        coolerWatchRunning = true;
+        coolerWatchStartMs = now;
+        coolerWatchStartC = indoorTemperature;
+      } else if (now - coolerWatchStartMs >= COOLER_CHECK_MS) {
+        float dropC = coolerWatchStartC - indoorTemperature;
+        coolerSuspect = dropC < COOLER_MIN_DROP_C;
+        coolerWatchStartMs  = now;
+        coolerWatchStartC = indoorTemperature;
+      }
+    } else {
+      coolerWatchRunning = false;
+      coolerSuspect = false;
+    }
     uint32_t ventPulseUs = ventsOpen ? VENT_OPEN_PULSE_US : VENT_CLOSED_PULSE_US;
     ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
     ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
 
-    if(indoorTemperature >=ALARM_TEMP_C){
+    if (indoorTemperature >= ALARM_TEMP_C) {
       tempAlarm = true;
-    } else if (indoorTemperature <= ALARM_CLEAR_TEMP_C){
+    } else if (indoorTemperature <= ALARM_CLEAR_TEMP_C) {
       tempAlarm = false;
     }
-    bool alarmActive = currentState == CoolonyState::FAULT || tempAlarm;
+    bool alarmActive = currentState == CoolonyState::FAULT || tempAlarm || coolerSuspect;
     ledcWrite(BUZZER_PIN, alarmActive ?  BUZZER_ON_DUTY : 0 );
     printReading("indoor", indoorTemperature, indoorHumidity);
     Serial.print(" | ");
@@ -270,6 +292,9 @@ void drawStatus(float indoorC, float outdoorC, bool ventsOpen) {
   uint8_t coolerPercent = (coolerDutyValue * 100) / 255;
   display.print(coolerPercent);
   display.print("%");
+  if (coolerSuspect) {
+    display.print(" CHECK!");
+  }
   display.display();
 }
 
