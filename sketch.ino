@@ -4,52 +4,60 @@
 #include <Adafruit_SSD1306.h>
 
 #define DHTTYPE DHT22
-const uint8_t OLED_WIDTH_PX = 128;
-const uint8_t OLED_HEIGHT_PX = 64;
-const uint8_t OLED_I2C_ADDRESS = 0x3C;
-const uint8_t INDOOR_DHT_PIN  = 15;
+
+// --- Pins ---
+const uint8_t INDOOR_DHT_PIN    = 15;
 const uint8_t OUTDOOR_DHT_PIN   = 4;
-const unsigned long SENSOR_INTERVAL_MS = 2000;
-const uint8_t COOLER_PIN = 27;
-const uint32_t COOLER_PWM_FREQ_HZ = 5000;
-const uint8_t COOLER_PWM_RESOLUTION_BITS = 8;
-const float COMFORT_EXIT_TEMP_C = 27.0;
-const float OUTSIDE_COOLER_MARGIN_C = 1.0;
-const float ACTIVE_ENTER_TEMP_C = 29.0;
-const float COMFORT_RETURN_TEMP_C = 26.0;
-const float ACTIVE_EXIT_TEMP_C = 28.0;
-const uint8_t INLET_SERVO_PIN = 13;
+const uint8_t COOLER_PIN        = 27;
+const uint8_t INLET_SERVO_PIN   = 13;
 const uint8_t CHIMNEY_SERVO_PIN = 26;
-const uint32_t SERVO_PWM_FREQ_HZ = 50;
-const uint8_t SERVO_PWM_RESOLUTION_BITS = 14;
-const uint32_t SERVO_PERIOD_US = 20000;
-const uint32_t VENT_CLOSED_PULSE_US = 500;
-const uint32_t VENT_OPEN_PULSE_US  = 1500;
-const uint8_t COOLER_LEDC_CHANNEL = 0;
-const uint8_t INLET_LEDC_CHANNEL = 2;
-const uint8_t CHIMNEY_LEDC_CHANNEL = 3;
-const uint8_t FAULT_CONFIRM_READINGS = 3;
-uint8_t indoorFailCount = 0;
-float lastGoodIndoorC = NAN;
-float FAULT_VENT_MIN_OUTDOOR_C = 10.0;
-float FAULT_VENT_MAX_OUTDOOR_C = 30.0;
 
-enum class CoolonyState {
-  COMFORT, PASSIVE, ACTIVE, FAULT
-};
+// --- PWM / LEDC ---
+const uint8_t  COOLER_LEDC_CHANNEL        = 0;
+const uint8_t  INLET_LEDC_CHANNEL         = 2;
+const uint8_t  CHIMNEY_LEDC_CHANNEL       = 3;
+const uint32_t COOLER_PWM_FREQ_HZ         = 5000;
+const uint8_t  COOLER_PWM_RESOLUTION_BITS = 8;
+const uint32_t SERVO_PWM_FREQ_HZ          = 50;
+const uint8_t  SERVO_PWM_RESOLUTION_BITS  = 14;
+const uint32_t SERVO_PERIOD_US            = 20000;
+const uint32_t VENT_CLOSED_PULSE_US       = 500;   // 0°
+const uint32_t VENT_OPEN_PULSE_US         = 1500;  // ~90°
 
-CoolonyState currentState = CoolonyState::COMFORT;
+// --- Display (SSD1306, I2C) ---
+const uint8_t OLED_WIDTH_PX    = 128;
+const uint8_t OLED_HEIGHT_PX   = 64;
+const uint8_t OLED_I2C_ADDRESS = 0x3C;
 
-const float COOLER_START_TEMP_C = 26.0;
-const float COOLER_FULL_TEMP_C = 32.0;
-int coolerDutyValue = 0;
+// --- Timing ---
+const unsigned long SENSOR_INTERVAL_MS = 2000;
 
+// --- Temperature thresholds (°C) ---
+const float COMFORT_EXIT_TEMP_C     = 27.0;
+const float COMFORT_RETURN_TEMP_C   = 26.0;
+const float ACTIVE_ENTER_TEMP_C     = 29.0;
+const float ACTIVE_EXIT_TEMP_C      = 28.0;
+const float OUTSIDE_COOLER_MARGIN_C = 1.0;
+const float COOLER_START_TEMP_C     = 26.0;
+const float COOLER_FULL_TEMP_C      = 32.0;
 
+// --- Fault handling ---
+const uint8_t FAULT_CONFIRM_READINGS   = 3;
+const float   FAULT_VENT_MIN_OUTDOOR_C = 10.0;
+const float   FAULT_VENT_MAX_OUTDOOR_C = 30.0;
+
+// --- Runtime state (changes while running) ---
+enum class CoolonyState { COMFORT, PASSIVE, ACTIVE, FAULT };
+CoolonyState  currentState     = CoolonyState::COMFORT;
+int           coolerDutyValue  = 0;
+uint8_t       indoorFailCount  = 0;
+float         lastGoodIndoorC  = NAN;
+unsigned long lastSensorReadMs = 0;
+
+// --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
 DHT outdoorSensor(OUTDOOR_DHT_PIN, DHTTYPE);
 Adafruit_SSD1306 display(OLED_WIDTH_PX, OLED_HEIGHT_PX, &Wire, -1);
-unsigned long lastSensorReadMs = 0;
-
 
 
 
