@@ -5,6 +5,9 @@
 
 #define DHTTYPE DHT22
 
+// --- Timing ---
+const unsigned long SENSOR_INTERVAL_MS = 2000;
+
 // --- Pins ---
 const uint8_t INDOOR_DHT_PIN    = 15;
 const uint8_t OUTDOOR_DHT_PIN   = 4;
@@ -14,6 +17,10 @@ const uint8_t CHIMNEY_SERVO_PIN = 26;
 const uint8_t BUZZER_PIN = 25;
 const unsigned long COOLER_CHECK_MS = 30000;
 const float COOLER_MIN_DROP_C = 0.5;
+
+// --- Energy model (assumptions) ---
+const float COOLER_RATED_W = 1000.0;                              // assumed cooler power at 100%
+const float HOURS_PER_READING = SENSOR_INTERVAL_MS / 3600000.0;   // 2 s expressed in hours
 
 // --- PWM / LEDC ---
 const uint8_t  COOLER_LEDC_CHANNEL        = 0;
@@ -37,9 +44,6 @@ const uint8_t OLED_WIDTH_PX    = 128;
 const uint8_t OLED_HEIGHT_PX   = 64;
 const uint8_t OLED_I2C_ADDRESS = 0x3C;
 
-// --- Timing ---
-const unsigned long SENSOR_INTERVAL_MS = 2000;
-
 // --- Temperature thresholds (°C) ---
 const float COMFORT_EXIT_TEMP_C     = 27.0;
 const float COMFORT_RETURN_TEMP_C   = 26.0;
@@ -62,6 +66,7 @@ CoolonyState  currentState     = CoolonyState::COMFORT;
 int           coolerDutyValue  = 0;
 uint8_t       indoorFailCount  = 0;
 float         lastGoodIndoorC  = NAN;
+float coolonyEnergyWh = 0.0;
 bool tempAlarm = false;
 unsigned long lastSensorReadMs = 0;
 bool coolerWatchRunning = false;
@@ -212,6 +217,7 @@ void loop() {
 
     }
     ledcWrite(COOLER_PIN, coolerDutyValue);
+    coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * HOURS_PER_READING;
     if (coolerDutyValue > 0) {                 // cooler is ON
       if (!coolerWatchRunning) {
         coolerWatchRunning = true;
@@ -250,6 +256,9 @@ void loop() {
     Serial.print(stateName(currentState));
     Serial.print(" | alarm: ");
     Serial.print(alarmActive ? "ON" : "OFF");
+    Serial.print(" | energy: ");
+    Serial.print(coolonyEnergyWh, 2);
+    Serial.print(" Wh");
     Serial.println();
     drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
   }
