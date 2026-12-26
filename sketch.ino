@@ -1,5 +1,12 @@
 #include <DHT.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
 #define DHTTYPE DHT22
+const uint8_t OLED_WIDTH_PX = 128;
+const uint8_t OLED_HEIGHT_PX = 64;
+const uint8_t OLED_I2C_ADDRESS = 0x3C;
 const uint8_t INDOOR_DHT_PIN  = 15;
 const uint8_t OUTDOOR_DHT_PIN   = 4;
 const unsigned long SENSOR_INTERVAL_MS = 2000;
@@ -21,6 +28,11 @@ const uint32_t VENT_OPEN_PULSE_US  = 1500;
 const uint8_t COOLER_LEDC_CHANNEL = 0;
 const uint8_t INLET_LEDC_CHANNEL = 2;
 const uint8_t CHIMNEY_LEDC_CHANNEL = 3;
+const uint8_t FAULT_CONFIRM_READINGS = 3;
+uint8_t indoorFailCount = 0;
+float lastGoodIndoorC = NAN;
+float FAULT_VENT_MIN_OUTDOOR_C = 10.0;
+float FAULT_VENT_MAX_OUTDOOR_C = 30.0;
 
 enum class CoolonyState {
   COMFORT, PASSIVE, ACTIVE, FAULT
@@ -35,6 +47,7 @@ int coolerDutyValue = 0;
 
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
 DHT outdoorSensor(OUTDOOR_DHT_PIN, DHTTYPE);
+Adafruit_SSD1306 display(OLED_WIDTH_PX, OLED_HEIGHT_PX, &Wire, -1);
 unsigned long lastSensorReadMs = 0;
 
 
@@ -67,7 +80,18 @@ void setup() {
   }
   ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(VENT_CLOSED_PULSE_US));
   ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(VENT_CLOSED_PULSE_US));
-  
+  bool displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
+  if (!displayReady) {
+    Serial.print("ERROR: OLED not found at I2C address 0x");
+    Serial.println(OLED_I2C_ADDRESS, HEX);
+  } else {
+    display.clearDisplay();               // wipe the whiteboard
+    display.setTextSize(2);               // 2x size letters
+    display.setTextColor(SSD1306_WHITE);  // pixels on = white
+    display.setCursor(0, 0);              // top-left corner (x, y)
+    display.println("Coolony");           // write it on the whiteboard
+    display.display();                    // open the curtain
+  }
 
 }
 
@@ -80,6 +104,19 @@ void loop() {
     float indoorHumidity = indoorSensor.readHumidity();
     float outdoorTemperature = outdoorSensor.readTemperature();
     float outdoorHumidity = outdoorSensor.readHumidity();
+    if (isnan(indoorTemperature)) {
+      if (indoorFailCount < FAULT_CONFIRM_READINGS) {
+        indoorFailCount ++;
+      }
+      if (indoorFailCount < FAULT_CONFIRM_READINGS) {
+        indoorTemperature = lastGoodIndoorC;
+      }
+    }
+    else {
+      indoorFailCount = 0;
+      lastGoodIndoorC = indoorTemperature;
+    }
+
     bool outsideIsCooler = !isnan(outdoorTemperature)
                            && outdoorTemperature <= indoorTemperature - OUTSIDE_COOLER_MARGIN_C;
 
@@ -87,6 +124,9 @@ void loop() {
       currentState = CoolonyState::FAULT;
     } else {
       switch (currentState) {
+        case CoolonyState::FAULT:
+          currentState = CoolonyState::COMFORT;
+          [[fallthrough]];
         case CoolonyState::COMFORT:
           if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
             if (outsideIsCooler && indoorTemperature < ACTIVE_ENTER_TEMP_C) {
@@ -95,10 +135,6 @@ void loop() {
               currentState = CoolonyState::ACTIVE;
             }
           }
-          break;
-
-        case CoolonyState::FAULT:
-          currentState = CoolonyState::COMFORT;
           break;
 
         case CoolonyState::PASSIVE:
@@ -119,7 +155,7 @@ void loop() {
     }
 
 
-bool ventsOpen = false;
+    bool ventsOpen = false;
 
     switch (currentState) {
       case CoolonyState::COMFORT:
@@ -141,7 +177,11 @@ bool ventsOpen = false;
 
       case CoolonyState::FAULT:
         coolerDutyValue = 0;
+        ventsOpen = !isnan(outdoorTemperature)
+                    && outdoorTemperature >= FAULT_VENT_MIN_OUTDOOR_C
+                    && outdoorTemperature <= FAULT_VENT_MAX_OUTDOOR_C;
         break;
+
     }
     ledcWrite(COOLER_PIN, coolerDutyValue);
     uint32_t ventPulseUs = ventsOpen ? VENT_OPEN_PULSE_US : VENT_CLOSED_PULSE_US;
@@ -158,6 +198,7 @@ bool ventsOpen = false;
     Serial.print(" | state: ");
     Serial.print(stateName(currentState));
     Serial.println();
+    drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
   }
 
 }
@@ -179,6 +220,40 @@ void printReading(const char* label, float temperature, float humidity) {
 
 uint32_t pulseWidthToDuty(uint32_t pulseWidthUs) {
   return pulseWidthUs * (1UL << SERVO_PWM_RESOLUTION_BITS) / SERVO_PERIOD_US;
+}
+
+void drawStatus(float indoorC, float outdoorC, bool ventsOpen) {
+  display.clearDisplay();
+  display.setTextSize(2);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0, 0);
+  display.println(stateName(currentState));
+  drawTemperatureLine("In:  ", 24, indoorC);
+  drawTemperatureLine("Out: ", 34, outdoorC);
+  display.setCursor(0, 44);
+  display.print("Vents: ");
+  display.print(ventsOpen ? "OPEN" : "CLOSED");
+  display.setCursor(0, 54);
+  display.print("Cooler: ");
+  uint8_t coolerPercent = (coolerDutyValue * 100) / 255;
+  display.print(coolerPercent);
+  display.print("%");
+  display.display();
+}
+
+
+
+void drawTemperatureLine(const char* label, uint8_t y, float tempC) {
+  display.setTextSize(1);
+  display.setCursor(0, y);
+  display.print(label);
+
+  if (isnan(tempC)) {
+    display.print("ERR");
+  } else {
+    display.print(tempC, 1);
+    display.print("C");
+  }
 }
 
 
