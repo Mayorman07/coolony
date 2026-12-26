@@ -3,7 +3,7 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 4 of 14). Simulated in Wokwi, no physical hardware yet.
+> Work in progress (Day 5 of 14). Simulated in Wokwi, no physical hardware yet.
 
 ## Try it
 
@@ -50,6 +50,8 @@ Strategy switch ───────┘             ├──► OLED status di
 | Cooler (LED stand-in, 220 Ω in series) | GPIO 27 (PWM 5 kHz, 8-bit, LEDC channel 0) |
 | Inlet vent servo (V+ 5 V) | GPIO 13 (PWM 50 Hz, 14-bit, LEDC channel 2) |
 | Chimney vent servo (V+ 5 V) | GPIO 26 (PWM 50 Hz, 14-bit, LEDC channel 3) |
+| Buzzer | GPIO 25 (PWM 2 kHz, 8-bit, LEDC channel 4) |
+| SSD1306 OLED 128×64 (I2C, address 0x3C) | SDA GPIO 21, SCL GPIO 22 |
 
 ## How Coolony decides (state machine)
 
@@ -60,7 +62,7 @@ Every 2 s Coolony **senses** both temperatures, **decides** its state, then **ac
 | COMFORT | Indoor temperature is fine | closed | off |
 | PASSIVE | Too warm, and outside is at least 1 °C cooler | open | off |
 | ACTIVE | 29 °C or hotter, or outside is not cooler | open if outside is cooler, else closed | proportional: 0% at 26 °C to 100% at 32 °C |
-| FAULT | Indoor sensor reading fails | closed | off (placeholder, redesigned on Day 5) |
+| FAULT | Indoor sensor fails 3 readings in a row | open only if outdoor reading is valid and 10–30 °C | off |
 
 **Hysteresis (1 °C) prevents chattering:** Coolony leaves COMFORT at 27 °C
 but only returns at 26 °C, and enters ACTIVE at 29 °C but only hands back
@@ -93,13 +95,42 @@ ground.
 The cooler is simulated with an LED. Real hardware (a fan or Peltier)
 would need a MOSFET driver, since an ESP32 pin can only supply ~20 mA.
 
+## Status display
+
+A 128×64 OLED shows what a greenhouse worker needs at a glance: the state
+in large text, indoor and outdoor temperature, vent position and cooler
+power as a percentage. Each sensor line fails independently, so a dead
+outdoor sensor shows `Out: ERR` without hiding the indoor reading.
+
+## Fault handling and alarms
+
+- **Glitch filter:** a single bad DHT22 reading is ignored. Coolony holds
+  the last good value and only enters FAULT after 3 failed readings in a
+  row (6 s). A saturating counter prevents wrap-around on long faults.
+- **Graceful degradation:** in FAULT the cooler stays off (it can't be
+  controlled blind), but the vents still open if the outdoor sensor is
+  valid and outside is mild (10–30 °C). A sunny day can't bake a blind
+  greenhouse, and a cold night can't chill it.
+- **Instant recovery:** when the sensor comes back, Coolony re-decides its
+  state in the same cycle instead of passing through COMFORT first.
+- **Buzzer alarm** on FAULT, on indoor ≥ 32 °C (clears at 31 °C, so it
+  doesn't chatter), or when the cooler seems broken (below).
+- **Cooler plausibility check:** if the cooler has been on for 30 s and
+  indoor hasn't dropped by at least 0.5 °C, Coolony raises the alarm and
+  shows `CHECK!` on the display (open door, broken fan, loose cable).
+  The 30 s window is shortened for simulation; a real greenhouse would
+  use around 30 minutes.
+
+All fault paths were tested in Wokwi, including temporary fault injection
+in code to simulate short and long sensor dropouts.
+
 ## Status
 
 - [x] Day 1: dual temperature/humidity sensing with fault detection
 - [x] Day 2: non-blocking timing + PWM cooler
 - [x] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
 - [x] Day 4: inlet and chimney vents (servos)
-- [ ] Day 5: OLED display + fault handling
+- [x] Day 5: OLED display + fault handling
 - [ ] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
 - [ ] Day 7: MQTT telemetry
 - [ ] Day 8: v1.0 release
