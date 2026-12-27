@@ -3,11 +3,15 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 5 of 14). Simulated in Wokwi, no physical hardware yet.
+> Work in progress (Day 6 of 14). Simulated in Wokwi, no physical hardware yet.
 
 ## Try it
 
 [Open the simulation in Wokwi](https://wokwi.com/projects/483841029977513985)
+
+Replay mode is on by default (`REPLAY_MODE` in `sketch.ino`): Coolony
+replays a hot summer day and shows its energy result after about
+5 minutes. Set it to `false` to drive the sensors with the Wokwi sliders.
 
 ## Why termites?
 
@@ -115,6 +119,17 @@ outdoor sensor shows `Out: ERR` without hiding the indoor reading.
   state in the same cycle instead of passing through COMFORT first.
 - **Buzzer alarm** on FAULT, on indoor ≥ 32 °C (clears at 31 °C, so it
   doesn't chatter), or when the cooler seems broken (below).
+- **Distinct beep patterns:** the alarm pulses instead of droning, and
+  the rhythm says what's wrong, with the most urgent alarm winning:
+
+  | Alarm | Priority | Pattern |
+  |---|---|---|
+  | FAULT (sensor dead) | high | fast: 200 ms on every 400 ms |
+  | Too hot (≥ 32 °C) | medium | 150 ms beep every second |
+  | Cooler check | low | 150 ms beep every 3 s |
+
+  The pattern runs outside the 2 s sensor cycle, driven by `millis()`,
+  so it stays accurate without blocking the controller.
 - **Cooler plausibility check:** if the cooler has been on for 30 s and
   indoor hasn't dropped by at least 0.5 °C, Coolony raises the alarm and
   shows `CHECK!` on the display (open door, broken fan, loose cable).
@@ -124,6 +139,45 @@ outdoor sensor shows `Out: ERR` without hiding the indoor reading.
 All fault paths were tested in Wokwi, including temporary fault injection
 in code to simulate short and long sensor dropouts.
 
+## Energy: Coolony vs a plain thermostat
+
+To test whether "passive first" really saves energy, Coolony runs a
+**shadow thermostat** alongside itself: a conventional controller that
+sees the same indoor temperature, switches a cooler fully on at 27 °C
+and off at 26 °C, and has no vents. Each controller has its own energy
+meter (energy = power × time).
+
+**Weather replay:** Coolony replays a synthetic 24-hour hot summer day
+(hourly indoor and outdoor temperatures, 6 readings per simulated hour).
+At the end of the day both meters freeze and the result is shown on
+serial and on the OLED.
+
+| Controller | Cooler energy over the day |
+|---|---|
+| Plain thermostat | 11.00 kWh |
+| Coolony | 7.58 kWh |
+| **Saving** | **31.1% (simulated)** |
+
+Where the saving comes from: in the morning and evening Coolony cools
+with outside air alone (PASSIVE, 0 W) while the thermostat runs at full
+power, and on the shoulders of the day Coolony runs the cooler
+proportionally instead of fully on. At the hottest hours (≥ 32 °C) both
+run at full power.
+
+**Assumptions and limits (read before quoting the number):**
+
+- **Simulated, not measured on hardware.** The weather is a synthetic
+  profile, not recorded data.
+- **Cooler rated at 1000 W**, with power proportional to PWM duty. Real
+  fans and compressors are not perfectly linear.
+- **Open loop:** both controllers see the same replayed temperatures,
+  and neither one's cooling affects the next reading. The result
+  compares the quality of their decisions, not real-world kWh.
+- Servo power for the vents is not counted.
+
+Planned for v2: replay a real recorded day from a research greenhouse
+dataset instead of the synthetic profile.
+
 ## Status
 
 - [x] Day 1: dual temperature/humidity sensing with fault detection
@@ -131,7 +185,7 @@ in code to simulate short and long sensor dropouts.
 - [x] Day 3: state machine (COMFORT / PASSIVE / ACTIVE / FAULT)
 - [x] Day 4: inlet and chimney vents (servos)
 - [x] Day 5: OLED display + fault handling
-- [ ] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
+- [x] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
 - [ ] Day 7: MQTT telemetry
 - [ ] Day 8: v1.0 release
 
