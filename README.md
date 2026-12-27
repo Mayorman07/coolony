@@ -289,7 +289,7 @@ At the end of the day both meters freeze, the result is shown on serial
 and on the OLED, and Coolony holds the last hour's temperatures so live
 sensor values can't drive the cooler behind the summary screen.
 
-![Wokwi at the end of the replay day (v1.0): DAY DONE on the OLED and the energy summary on serial](docs/images/replay-day-done.png)
+![Wokwi running the v2 firmware at the end of the replay day: DAY DONE on the OLED and the energy summary on serial](docs/images/v2-replay-day-done.png)
 
 | Controller | Cooler energy over the day |
 |---|---|
@@ -428,33 +428,34 @@ and pull request, and checks that the watchdog test hook is off.
 
 ### Manual checks in Wokwi
 
-v1.0 passed these checks in Wokwi before release:
+v1.0 passed these checks in Wokwi before release. The v2 firmware is
+being checked in the Wokwi VS Code extension; so far check 7 has passed.
 
-| # | Test | v1.0 |
+| # | Test | v1.0 | v2 |
+|---|---|---|---|
+| 1 | LIVE, indoor 24 °C: COMFORT, vents closed, cooler off | pass | not yet run |
+| 2 | LIVE, indoor 28 °C, outdoor 20 °C: PASSIVE, vents open, cooler off | pass | not yet run |
+| 3 | LIVE, indoor 33 °C, outdoor 35 °C: ACTIVE, cooler 100%, heat beep | pass | not yet run |
+| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED | pass | not yet run |
+| 5 | Indoor sensor unplugged: 2 readings held, then FAULT, fast beep, recovery on reconnect | pass | not yet run |
+| 6 | Wrong Wi-Fi name: warning, offline control continues | pass | not yet run |
+| 7 | REPLAY full day: 7576.47 vs 11000.00 Wh, 31.1% saved (matches hand calculation), DAY DONE on the OLED | pass | pass |
+| 8 | MQTT: JSON arrives in the HiveMQ web client, reconnects after drops | pass | not yet run |
+
+Checks for features new in v2:
+
+| # | Test | v2 |
 |---|---|---|
-| 1 | LIVE, indoor 24 °C: COMFORT, vents closed, cooler off | pass |
-| 2 | LIVE, indoor 28 °C, outdoor 20 °C: PASSIVE, vents open, cooler off | pass |
-| 3 | LIVE, indoor 33 °C, outdoor 35 °C: ACTIVE, cooler 100%, heat beep | pass |
-| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED | pass |
-| 5 | Indoor sensor unplugged: 2 readings held, then FAULT, fast beep, recovery on reconnect | pass |
-| 6 | Wrong Wi-Fi name: warning, offline control continues | pass |
-| 7 | REPLAY full day: 7576.47 vs 11000.00 Wh, 31.1% saved (matches hand calculation) | pass |
-| 8 | MQTT: JSON arrives in the HiveMQ web client, reconnects after drops | pass |
-
-The v2 firmware has **not yet been run in Wokwi**. Before release it
-needs the same eight checks, plus:
-
-| # | v2 check |
-|---|---|
-| 9 | `SIMULATE_HANG 1`: heartbeat warning, watchdog reset, `Reboots: 1`, safe state after reset |
-| 10 | OLED shows `Up …  Reboots: 0` after a normal start |
-| 11 | MQTT JSON contains `uptimeS`, `reboots` and `resetReason` |
-| 12 | Soldier's stack report: every task keeps well over 512 bytes free |
-| 13 | Both DHT22 sensors read reliably with Wi-Fi on (250 ms spacing) |
+| 9 | `SIMULATE_HANG 1`: heartbeat warning, watchdog reset, `Reboots: 1`, safe state after reset | not yet run |
+| 10 | OLED shows `Up …  Reboots: 0` after a normal start | not yet run |
+| 11 | MQTT JSON contains `uptimeS`, `reboots` and `resetReason` | not yet run |
+| 12 | Soldier's stack report: every task keeps well over 512 bytes free | not yet run |
+| 13 | Both DHT22 sensors read reliably with Wi-Fi on (250 ms spacing) | not yet run |
 
 ## Known limitations
 
-- **Not yet verified in Wokwi (v2):** see the checks above. Until then,
+- **Only partly verified in Wokwi (v2):** the replay day (check 7)
+  passes; checks 1-6 and 8-13 have not been run yet. Until they have,
   the stack sizes and the 250 ms DHT22 spacing are reasoned starting
   values, not measured ones.
 - **Public broker:** no login and no encryption, so anyone can read or
