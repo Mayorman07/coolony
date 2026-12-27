@@ -1,7 +1,8 @@
-// Coolony v1.0: termite-mound-inspired greenhouse cooling controller (ESP32)
+// Coolony: termite-mound-inspired greenhouse cooling controller (ESP32)
 // Passive vents first, proportional cooler only when needed, MQTT telemetry.
 // Simulated in Wokwi. MIT License. https://github.com/Mayorman07/coolony
 
+#include <Arduino.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -10,93 +11,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
-#define DHTTYPE DHT22
-
-// --- Timing ---
-const unsigned long SENSOR_INTERVAL_MS = 2000;
-
-// --- Pins ---
-const uint8_t INDOOR_DHT_PIN      = 15;
-const uint8_t OUTDOOR_DHT_PIN     = 4;
-const uint8_t COOLER_PIN          = 27;
-const uint8_t INLET_SERVO_PIN     = 13;
-const uint8_t CHIMNEY_SERVO_PIN   = 26;
-const uint8_t BUZZER_PIN          = 25;
-const uint8_t STRATEGY_SWITCH_PIN = 18;
-
-// --- PWM / LEDC ---
-const uint8_t  COOLER_LEDC_CHANNEL        = 0;
-const uint8_t  INLET_LEDC_CHANNEL         = 2;
-const uint8_t  CHIMNEY_LEDC_CHANNEL       = 3;
-const uint32_t COOLER_PWM_FREQ_HZ         = 5000;
-const uint8_t  COOLER_PWM_RESOLUTION_BITS = 8;
-const uint32_t SERVO_PWM_FREQ_HZ          = 50;
-const uint8_t  SERVO_PWM_RESOLUTION_BITS  = 14;
-const uint32_t SERVO_PERIOD_US            = 20000;
-const uint32_t VENT_CLOSED_PULSE_US       = 500;   // 0°
-const uint32_t VENT_OPEN_PULSE_US         = 1500;  // ~90°
-const uint8_t  BUZZER_LEDC_CHANNEL        = 4;
-const uint32_t BUZZER_FREQ_HZ             = 2000;
-const uint8_t  BUZZER_PWM_RESOLUTION_BITS = 8;
-const uint8_t  BUZZER_ON_DUTY             = 128;
-const uint32_t FAULT_BEEP_PERIOD_MS       = 400;   // high priority: fast
-const uint32_t FAULT_BEEP_ON_MS           = 200;
-const uint32_t HEAT_BEEP_PERIOD_MS        = 1000;  // medium priority
-const uint32_t HEAT_BEEP_ON_MS            = 150;
-const uint32_t COOLER_BEEP_PERIOD_MS      = 3000;  // low priority: slow reminder
-const uint32_t COOLER_BEEP_ON_MS          = 150;
-
-// --- Display (SSD1306, I2C) ---
-const uint8_t OLED_WIDTH_PX    = 128;
-const uint8_t OLED_HEIGHT_PX   = 64;
-const uint8_t OLED_I2C_ADDRESS = 0x3C;
-
-// --- Temperature thresholds (°C) ---
-const float COMFORT_EXIT_TEMP_C     = 27.0;
-const float COMFORT_RETURN_TEMP_C   = 26.0;
-const float ACTIVE_ENTER_TEMP_C     = 29.0;
-const float ACTIVE_EXIT_TEMP_C      = 28.0;
-const float OUTSIDE_COOLER_MARGIN_C = 1.0;
-const float COOLER_START_TEMP_C     = 26.0;
-const float COOLER_FULL_TEMP_C      = 32.0;
-const float ALARM_TEMP_C            = 32.0;
-const float ALARM_CLEAR_TEMP_C      = 31.0;
-
-// --- Fault handling ---
-const uint8_t       FAULT_CONFIRM_READINGS   = 3;
-const float         FAULT_VENT_MIN_OUTDOOR_C = 10.0;
-const float         FAULT_VENT_MAX_OUTDOOR_C = 30.0;
-const unsigned long COOLER_CHECK_MS          = 30000;  // simulated; a real greenhouse would use ~30 min
-const float         COOLER_MIN_DROP_C        = 0.5;
-
-// --- Weather replay (synthetic hot summer day, hourly) ---
-const uint8_t REPLAY_HOURS = 24;
-const uint8_t REPLAY_READINGS_PER_HOUR = 6;
-const float REPLAY_OUTDOOR_C[REPLAY_HOURS] = {
-  18.0, 17.5, 17.0, 16.5, 16.0, 16.0, 17.0, 19.0, 21.0, 23.5, 26.0, 28.0,
-  30.0, 31.0, 32.0, 32.0, 31.0, 29.0, 27.0, 25.0, 23.0, 21.0, 20.0, 19.0
-};
-const float REPLAY_INDOOR_C[REPLAY_HOURS] = {
-  21.0, 20.5, 20.0, 19.5, 19.0, 19.0, 20.0, 22.5, 25.0, 27.5, 29.5, 31.0,
-  32.5, 33.5, 34.0, 33.5, 32.5, 30.5, 28.5, 27.0, 25.5, 24.0, 23.0, 22.0
-};
-
-// --- Energy model (assumptions) ---
-const float COOLER_RATED_W           = 1000.0;                              // assumed cooler power at 100%
-const float REPLAY_HOURS_PER_READING = 1.0 / REPLAY_READINGS_PER_HOUR;      // 10 simulated minutes
-const float LIVE_HOURS_PER_READING   = SENSOR_INTERVAL_MS / 3600000.0;      // 2 s expressed in hours
-
-// --- Network ---
-const char*    WIFI_SSID                = "Wokwi-GUEST";
-const char*    WIFI_PASSWORD            = "";
-const uint8_t  WIFI_CHANNEL             = 6;
-const uint32_t WIFI_CONNECT_TIMEOUT_MS  = 10000;
-const char*    MQTT_BROKER              = "broker.hivemq.com";
-const uint16_t MQTT_PORT                = 1883;
-const char*    MQTT_CLIENT_ID           = "coolony-x7k2qp";
-const char*    MQTT_TOPIC               = "coolony/x7k2qp/status";
-const uint32_t MQTT_PUBLISH_INTERVAL_MS = 10000;
-const uint32_t MQTT_RETRY_INTERVAL_MS   = 5000;
+#include "config.h"
 
 // --- Runtime state (changes while running) ---
 enum class CoolonyState { COMFORT, PASSIVE, ACTIVE, FAULT };
@@ -123,14 +38,24 @@ unsigned long lastPublishMs      = 0;
 unsigned long lastMqttRetryMs    = 0;
 
 // --- Hardware objects ---
-DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
-DHT outdoorSensor(OUTDOOR_DHT_PIN, DHTTYPE);
+DHT indoorSensor(INDOOR_DHT_PIN, DHT22);
+DHT outdoorSensor(OUTDOOR_DHT_PIN, DHT22);
 Adafruit_SSD1306 display(OLED_WIDTH_PX, OLED_HEIGHT_PX, &Wire, -1);
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 
+// --- Function prototypes ---
+// PlatformIO compiles plain C++, so functions used before their definition
+// need a declaration (the Arduino IDE used to generate these automatically).
+void printReading(const char* label, float temperature, float humidity);
+uint32_t pulseWidthToDuty(uint32_t pulseWidthUs);
+void drawStatus(float indoorC, float outdoorC, bool ventsOpen);
+void drawSummary();
+void drawTemperatureLine(const char* label, uint8_t y, float tempC);
+const char* stateName(CoolonyState coolonyState);
+
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(SERIAL_BAUD);
 
   // strategy switch: read once at boot (flip it, then restart, to change mode)
   pinMode(STRATEGY_SWITCH_PIN, INPUT_PULLUP);
@@ -191,14 +116,14 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, WIFI_CHANNEL);
   unsigned long wifiStartMs = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - wifiStartMs < WIFI_CONNECT_TIMEOUT_MS) {
-    delay(250);
+    delay(WIFI_CONNECT_POLL_MS);
     Serial.print(".");
   }
   Serial.println();
 
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
-  mqttClient.setKeepAlive(60);    // seconds; slack for slow simulation and slow networks
-  mqttClient.setSocketTimeout(3); // seconds; caps how long a connect attempt can block
+  mqttClient.setKeepAlive(MQTT_KEEPALIVE_S);
+  mqttClient.setSocketTimeout(MQTT_SOCKET_TIMEOUT_S);
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print("Wi-Fi connected, IP: ");
@@ -442,7 +367,7 @@ void loop() {
       doc["energyWh"] = coolonyEnergyWh;
       doc["thermoWh"] = thermostatEnergyWh;
 
-      char payload[256];
+      char payload[MQTT_PAYLOAD_SIZE];
       serializeJson(doc, payload);
 
       if (!mqttClient.publish(MQTT_TOPIC, payload)) {
