@@ -3,7 +3,7 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 6 of 14). Simulated in Wokwi, no physical hardware yet.
+> Work in progress (Day 7 of 14). Simulated in Wokwi, no physical hardware yet.
 
 ## Try it
 
@@ -12,6 +12,8 @@ passive airflow comes first; active cooling only kicks in when it has to.
 Replay mode is on by default (`REPLAY_MODE` in `sketch.ino`): Coolony
 replays a hot summer day and shows its energy result after about
 5 minutes. Set it to `false` to drive the sensors with the Wokwi sliders.
+
+To watch Coolony live from another device, see [Telemetry (MQTT)](#telemetry-mqtt).
 
 ## Why termites?
 
@@ -178,6 +180,46 @@ run at full power.
 Planned for v2: replay a real recorded day from a research greenhouse
 dataset instead of the synthetic profile.
 
+## Telemetry (MQTT)
+
+Coolony joins Wi-Fi and publishes its status every 10 s to the public
+broker `broker.hivemq.com` (port 1883), on the topic
+`coolony/x7k2qp/status`:
+
+```json
+{"state":"ACTIVE","indoor":29.5,"outdoor":26,"duty":148,"vents":true,"alarm":false,"energyWh":96.73,"thermoWh":166.67}
+```
+
+**Watch it live:** open the
+[HiveMQ web client](https://www.hivemq.com/demos/websocket-client/),
+connect to `broker.hivemq.com`, and subscribe to `coolony/x7k2qp/#`
+while the Wokwi simulation runs.
+
+- **Cooling never depends on the network.** Wi-Fi gets 10 s to connect
+  at boot; after that Coolony runs offline and keeps controlling the
+  greenhouse.
+- **Auto-reconnect:** if the broker connection drops, Coolony retries
+  once every 5 s, so it doesn't flood the broker.
+- **JSON via ArduinoJson:** a failed sensor is sent as `null`, not as
+  the invalid JSON value `nan`.
+- **Keep-alive set to 60 s:** Wokwi runs at roughly a third of real
+  time, so the default 15 s keep-alive expired on the broker's real
+  clock before Coolony's first message. For the same reason, messages
+  arrive about every 30 real seconds, which is 10 s of simulated time.
+
+**Known limitations (v1):**
+
+- **Public broker:** no login and no encryption, so anyone can read or
+  write the topic. Fine for demo data; a real deployment would use a
+  private broker with TLS (port 8883) and credentials.
+- **Reconnect blocks briefly:** a reconnect attempt can pause the
+  control loop for up to about 2 s. v2 moves networking into its own
+  FreeRTOS task, so cooling never waits for the network.
+- **DHT22 timing quirk:** with Wi-Fi on, the outdoor sensor failed every
+  time it was read straight after the indoor one. Reading it first fixed
+  this. The DHT22 protocol depends on microsecond timing, so v2 spaces
+  out sensor reads.
+
 ## Status
 
 - [x] Day 1: dual temperature/humidity sensing with fault detection
@@ -186,7 +228,7 @@ dataset instead of the synthetic profile.
 - [x] Day 4: inlet and chimney vents (servos)
 - [x] Day 5: OLED display + fault handling
 - [x] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
-- [ ] Day 7: MQTT telemetry
+- [x] Day 7: MQTT telemetry
 - [ ] Day 8: v1.0 release
 
 ## License
