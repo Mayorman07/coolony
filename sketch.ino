@@ -59,7 +59,7 @@ const float   FAULT_VENT_MAX_OUTDOOR_C = 30.0;
 // --- Weather replay (synthetic hot summer day, hourly) ---
 const bool REPLAY_MODE = true;
 const uint8_t REPLAY_HOURS = 24;
-const uint8_t REPLAY_READINGS_PER_HOUR = 6;
+const uint8_t REPLAY_READINGS_PER_HOUR = 1;
 const float REPLAY_OUTDOOR_C[REPLAY_HOURS] = {
   18.0, 17.5, 17.0, 16.5, 16.0, 16.0, 17.0, 19.0, 21.0, 23.5, 26.0, 28.0,
   30.0, 31.0, 32.0, 32.0, 31.0, 29.0, 27.0, 25.0, 23.0, 21.0, 20.0, 19.0
@@ -89,7 +89,9 @@ float coolerWatchStartC = NAN;
 bool coolerSuspect = false;
 bool  thermostatCoolerOn = false;
 float thermostatEnergyWh = 0.0;
-uint16_t replayReadingIndex = 0;   // how many replay readings so far
+uint16_t replayReadingIndex = 0;
+bool replayFinished = false;
+bool summaryPrinted = false;
 
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
@@ -161,6 +163,8 @@ void loop() {
         indoorTemperature = REPLAY_INDOOR_C[replayHour];    // a. indoor array, slot replayHour
         outdoorTemperature = REPLAY_OUTDOOR_C[replayHour ];
         replayReadingIndex ++;
+      } else {
+        replayFinished = true;
       }
     }
     if (isnan(indoorTemperature)) {
@@ -243,18 +247,49 @@ void loop() {
 
     }
     ledcWrite(COOLER_PIN, coolerDutyValue);
-    coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * HOURS_PER_READING;
-    // shadow thermostat: decide on/off
-    if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
-      thermostatCoolerOn = true;
-    } else if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
-      thermostatCoolerOn = false;
+
+    // energy meters: only count while the replay day is running
+    if (!replayFinished) {
+      coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * HOURS_PER_READING;
+
+      // shadow thermostat: decide on/off
+      if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
+        thermostatCoolerOn = true;
+      } else if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
+        thermostatCoolerOn = false;
+      }
+
+      // shadow thermostat: meter
+      if (thermostatCoolerOn) {
+        thermostatEnergyWh += COOLER_RATED_W * HOURS_PER_READING;
+      }
     }
 
-    // shadow thermostat: meter
-    if (thermostatCoolerOn) {
-      thermostatEnergyWh += COOLER_RATED_W * HOURS_PER_READING;
+    if (replayFinished && !summaryPrinted) {
+      Serial.println();
+      Serial.println("--- replay finished ---");
+
+      Serial.print("Coolony:    ");
+      Serial.print(coolonyEnergyWh, 2);
+      Serial.println(" Wh");
+
+      Serial.print("Thermostat: ");
+      Serial.print(thermostatEnergyWh, 2);
+      Serial.println(" Wh");
+
+      if (thermostatEnergyWh > 0) {
+        float percentSaved = (thermostatEnergyWh - coolonyEnergyWh) / thermostatEnergyWh * 100.0;
+        Serial.print("Saved:      ");
+        Serial.print(percentSaved, 1);
+        Serial.println(" %");
+      } else {
+        Serial.println("Saved:      n/a");   // thermostat never ran: avoid dividing by zero
+      }
+
+      Serial.println();
+      summaryPrinted = true;
     }
+
     if (coolerDutyValue > 0) {                 // cooler is ON
       if (!coolerWatchRunning) {
         coolerWatchRunning = true;
@@ -303,7 +338,11 @@ void loop() {
     Serial.print(thermostatEnergyWh, 2);
     Serial.print(" Wh");
     Serial.println();
-    drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
+    if (replayFinished) {
+      drawSummary();
+    } else {
+      drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
+    }
   }
 
 }
@@ -347,6 +386,38 @@ void drawStatus(float indoorC, float outdoorC, bool ventsOpen) {
   if (coolerSuspect) {
     display.print(" CHECK!");
   }
+  display.display();
+}
+
+void drawSummary() {
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+
+  display.setTextSize(2);
+  display.setCursor(0, 0);
+  display.println("DAY DONE");
+
+  display.setTextSize(1);
+  display.setCursor(0, 24);
+  display.print("Coolony: ");
+  display.print(coolonyEnergyWh / 1000.0, 2);
+  display.println(" kWh");
+
+  display.setCursor(0, 36);
+  display.print("Thermo:  ");
+  display.print(thermostatEnergyWh / 1000.0, 2);
+  display.println(" kWh");
+
+  display.setCursor(0, 48);
+  display.print("Saved:   ");
+  if (thermostatEnergyWh > 0) {
+    float percentSaved = (thermostatEnergyWh - coolonyEnergyWh) / thermostatEnergyWh * 100.0;
+    display.print(percentSaved, 1);
+    display.println("%");
+  } else {
+    display.println("n/a");
+  }
+
   display.display();
 }
 
