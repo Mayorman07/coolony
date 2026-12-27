@@ -33,6 +33,8 @@ const uint8_t BUZZER_LEDC_CHANNEL = 4;
 const uint32_t BUZZER_FREQ_HZ = 2000;
 const uint8_t BUZZER_PWM_RESOLUTION_BITS = 8;
 const uint8_t BUZZER_ON_DUTY = 128;
+const uint32_t BEEP_PERIOD_MS = 1000;   // one beep cycle
+const uint32_t BEEP_ON_MS = 150;        // sound part of each cycle
 
 
 // --- Display (SSD1306, I2C) ---
@@ -91,6 +93,7 @@ bool  thermostatCoolerOn = false;
 float thermostatEnergyWh = 0.0;
 uint16_t replayReadingIndex = 0;
 bool replayFinished = false;
+bool alarmActive = false;
 bool summaryPrinted = false;
 
 // --- Hardware objects ---
@@ -314,8 +317,7 @@ void loop() {
     } else if (indoorTemperature <= ALARM_CLEAR_TEMP_C) {
       tempAlarm = false;
     }
-    bool alarmActive = currentState == CoolonyState::FAULT || tempAlarm || coolerSuspect;
-    ledcWrite(BUZZER_PIN, alarmActive ?  BUZZER_ON_DUTY : 0 );
+    alarmActive = currentState == CoolonyState::FAULT || tempAlarm || coolerSuspect;
     Serial.print("hour: ");
     Serial.print(replayHour);
     Serial.print(" | ");
@@ -344,7 +346,8 @@ void loop() {
       drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
     }
   }
-
+  bool beepOn = alarmActive && (millis() % BEEP_PERIOD_MS < BEEP_ON_MS);
+  ledcWrite(BUZZER_PIN, beepOn ? BUZZER_ON_DUTY : 0);
 }
 
 
