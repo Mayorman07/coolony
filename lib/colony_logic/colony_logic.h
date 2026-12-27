@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace colony {
@@ -47,6 +48,10 @@ bool updateHeatAlarm(bool alarmOn, float indoorC);
 
 // Servo pulse width (µs) to an LEDC duty value at SERVO_PWM_RESOLUTION_BITS.
 uint32_t pulseWidthToDuty(uint32_t pulseWidthUs);
+
+// Uptime for the OLED: "2h14m" below one day, "3d02h" from one day on.
+// Writes at most size - 1 characters plus the terminating NUL.
+void formatUptime(uint32_t seconds, char* out, size_t size);
 
 // --- Glitch filter ---
 

@@ -406,6 +406,34 @@ void test_pulse_width_to_duty() {
 }
 
 // ---------------------------------------------------------------------------
+// Uptime text for the OLED
+// ---------------------------------------------------------------------------
+
+void test_format_uptime_hours_and_minutes() {
+  char text[12];
+  colony::formatUptime(0, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("0h00m", text);
+  colony::formatUptime(2 * 3600 + 14 * 60 + 59, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("2h14m", text);
+  colony::formatUptime(86399, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("23h59m", text);
+}
+
+void test_format_uptime_days_and_hours() {
+  char text[12];
+  colony::formatUptime(86400, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("1d00h", text);
+  colony::formatUptime(3 * 86400 + 2 * 3600 + 59 * 60, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("3d02h", text);
+}
+
+void test_format_uptime_never_overflows_buffer() {
+  char text[4];
+  colony::formatUptime(86399, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("23h", text);  // truncated, still NUL-terminated
+}
+
+// ---------------------------------------------------------------------------
 // Golden test: the full v1 replay day must reproduce the v1.0 result
 // (7576.47 Wh vs 11000.00 Wh, 31.1 % saved). If this fails, the logic
 // extraction changed behaviour: fix the logic, not this test.
@@ -493,6 +521,10 @@ int main() {
 
   RUN_TEST(test_replay_clock_walks_the_day_then_holds_last_hour);
   RUN_TEST(test_pulse_width_to_duty);
+
+  RUN_TEST(test_format_uptime_hours_and_minutes);
+  RUN_TEST(test_format_uptime_days_and_hours);
+  RUN_TEST(test_format_uptime_never_overflows_buffer);
 
   RUN_TEST(test_golden_replay_day_matches_v1);
 

@@ -3,6 +3,7 @@
 #include "colony_logic.h"
 
 #include <cmath>
+#include <cstdio>
 
 #include "config.h"
 
@@ -104,6 +105,19 @@ bool updateHeatAlarm(bool alarmOn, float indoorC) {
 
 uint32_t pulseWidthToDuty(uint32_t pulseWidthUs) {
   return pulseWidthUs * (1UL << SERVO_PWM_RESOLUTION_BITS) / SERVO_PERIOD_US;
+}
+
+void formatUptime(uint32_t seconds, char* out, size_t size) {
+  const uint32_t minutes = seconds / 60;
+  const uint32_t hours = minutes / 60;
+  const uint32_t days = hours / 24;
+  if (days == 0) {
+    snprintf(out, size, "%luh%02lum", static_cast<unsigned long>(hours),
+             static_cast<unsigned long>(minutes % 60));
+  } else {
+    snprintf(out, size, "%lud%02luh", static_cast<unsigned long>(days),
+             static_cast<unsigned long>(hours % 24));
+  }
 }
 
 // --- GlitchFilter ---
