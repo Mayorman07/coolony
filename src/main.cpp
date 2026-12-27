@@ -11,31 +11,22 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
+#include "colony_logic.h"
 #include "config.h"
 
 // --- Runtime state (changes while running) ---
-enum class CoolonyState { COMFORT, PASSIVE, ACTIVE, FAULT };
-CoolonyState  currentState       = CoolonyState::COMFORT;
-int           coolerDutyValue    = 0;
-uint8_t       indoorFailCount    = 0;
-float         lastGoodIndoorC    = NAN;
-bool          tempAlarm          = false;
-bool          alarmActive        = false;
-bool          coolerWatchRunning = false;
-unsigned long coolerWatchStartMs = 0;
-float         coolerWatchStartC  = NAN;
-bool          coolerSuspect      = false;
-float         coolonyEnergyWh    = 0.0;
-bool          thermostatCoolerOn = false;
-float         thermostatEnergyWh = 0.0;
-bool          replayMode         = false;
-float         hoursPerReading    = 0.0;
-uint16_t      replayReadingIndex = 0;
-bool          replayFinished     = false;
-bool          summaryPrinted     = false;
-unsigned long lastSensorReadMs   = 0;
-unsigned long lastPublishMs      = 0;
-unsigned long lastMqttRetryMs    = 0;
+// Every control decision lives in lib/colony_logic; this file only moves
+// values between the hardware and that logic.
+const colony::ReplayDay replayDay = {REPLAY_INDOOR_C, REPLAY_OUTDOOR_C,
+                                     REPLAY_HOURS, REPLAY_READINGS_PER_HOUR};
+colony::Controller  controller(LIVE_HOURS_PER_READING);  // rebuilt in setup() for the chosen mode
+colony::ReplayClock replayClock;
+colony::CycleResult lastCycle = {};  // state, alarms and outputs of the latest cycle
+bool          replayMode       = false;
+bool          summaryPrinted   = false;
+unsigned long lastSensorReadMs = 0;
+unsigned long lastPublishMs    = 0;
+unsigned long lastMqttRetryMs  = 0;
 
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHT22);
@@ -48,11 +39,10 @@ PubSubClient mqttClient(wifiClient);
 // PlatformIO compiles plain C++, so functions used before their definition
 // need a declaration (the Arduino IDE used to generate these automatically).
 void printReading(const char* label, float temperature, float humidity);
-uint32_t pulseWidthToDuty(uint32_t pulseWidthUs);
-void drawStatus(float indoorC, float outdoorC, bool ventsOpen);
-void drawSummary();
+void printSummary(const colony::EnergyMeters& energy);
+void drawStatus(const colony::CycleResult& cycle);
+void drawSummary(const colony::EnergyMeters& energy);
 void drawTemperatureLine(const char* label, uint8_t y, float tempC);
-const char* stateName(CoolonyState coolonyState);
 
 void setup() {
   Serial.begin(SERIAL_BAUD);
@@ -60,7 +50,7 @@ void setup() {
   // strategy switch: read once at boot (flip it, then restart, to change mode)
   pinMode(STRATEGY_SWITCH_PIN, INPUT_PULLUP);
   replayMode = digitalRead(STRATEGY_SWITCH_PIN) == LOW;
-  hoursPerReading = replayMode ? REPLAY_HOURS_PER_READING : LIVE_HOURS_PER_READING;
+  controller = colony::Controller(replayMode ? REPLAY_HOURS_PER_READING : LIVE_HOURS_PER_READING);
   Serial.println(replayMode ? "Mode: REPLAY (24 h hot day)" : "Mode: LIVE (sensor sliders)");
 
   indoorSensor.begin();
@@ -88,8 +78,8 @@ void setup() {
   }
 
   // safe default: vents closed at boot
-  ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(VENT_CLOSED_PULSE_US));
-  ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(VENT_CLOSED_PULSE_US));
+  ledcWrite(INLET_SERVO_PIN, colony::pulseWidthToDuty(VENT_CLOSED_PULSE_US));
+  ledcWrite(CHIMNEY_SERVO_PIN, colony::pulseWidthToDuty(VENT_CLOSED_PULSE_US));
 
   bool displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
   if (!displayReady) {
@@ -151,176 +141,28 @@ void loop() {
     float outdoorHumidity = outdoorSensor.readHumidity();
     float indoorTemperature = indoorSensor.readTemperature();
     float indoorHumidity = indoorSensor.readHumidity();
-    uint8_t replayHour = replayReadingIndex / REPLAY_READINGS_PER_HOUR;
 
     // weather replay: overwrite the sensor temperatures with the synthetic day
+    uint8_t replayHour = 0;
     if (replayMode) {
-      if (replayHour < REPLAY_HOURS) {
-        indoorTemperature = REPLAY_INDOOR_C[replayHour];
-        outdoorTemperature = REPLAY_OUTDOOR_C[replayHour];
-        replayReadingIndex++;
-      } else {
-        replayFinished = true;
-        // day over: hold the last replay hour, so live sensor values can't
-        // drive the cooler or alarm behind the DAY DONE screen
-        indoorTemperature = REPLAY_INDOOR_C[REPLAY_HOURS - 1];
-        outdoorTemperature = REPLAY_OUTDOOR_C[REPLAY_HOURS - 1];
-      }
+      replayHour = replayClock.next(replayDay, indoorTemperature, outdoorTemperature);
     }
 
-    // glitch filter: ignore up to 2 bad readings, hold the last good value
-    if (isnan(indoorTemperature)) {
-      if (indoorFailCount < FAULT_CONFIRM_READINGS) {
-        indoorFailCount++;
-      }
-      if (indoorFailCount < FAULT_CONFIRM_READINGS) {
-        indoorTemperature = lastGoodIndoorC;
-      }
-    } else {
-      indoorFailCount = 0;
-      lastGoodIndoorC = indoorTemperature;
-    }
+    // sense -> decide (all logic in colony_logic); meters freeze once the day is over
+    lastCycle = controller.step(indoorTemperature, outdoorTemperature, now, !replayClock.finished);
+    const colony::CycleResult& cycle = lastCycle;
 
-    bool outsideIsCooler = !isnan(outdoorTemperature)
-                           && outdoorTemperature <= indoorTemperature - OUTSIDE_COOLER_MARGIN_C;
-
-    // decide: next state
-    if (isnan(indoorTemperature)) {
-      currentState = CoolonyState::FAULT;
-    } else {
-      switch (currentState) {
-        case CoolonyState::FAULT:
-          currentState = CoolonyState::COMFORT;
-          [[fallthrough]];
-        case CoolonyState::COMFORT:
-          if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
-            if (outsideIsCooler && indoorTemperature < ACTIVE_ENTER_TEMP_C) {
-              currentState = CoolonyState::PASSIVE;
-            } else {
-              currentState = CoolonyState::ACTIVE;
-            }
-          }
-          break;
-
-        case CoolonyState::PASSIVE:
-          if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
-            currentState = CoolonyState::COMFORT;
-          } else if (indoorTemperature >= ACTIVE_ENTER_TEMP_C || !outsideIsCooler) {
-            currentState = CoolonyState::ACTIVE;
-          }
-          break;
-
-        case CoolonyState::ACTIVE:
-          if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
-            currentState = CoolonyState::COMFORT;
-          } else if (indoorTemperature <= ACTIVE_EXIT_TEMP_C && outsideIsCooler) {
-            currentState = CoolonyState::PASSIVE;
-          }
-          break;
-      }
-    }
-
-    // act: cooler and vents for the current state
-    bool ventsOpen = false;
-
-    switch (currentState) {
-      case CoolonyState::COMFORT:
-        coolerDutyValue = 0;
-        break;
-
-      case CoolonyState::PASSIVE:
-        coolerDutyValue = 0;
-        ventsOpen = true;
-        break;
-
-      case CoolonyState::ACTIVE: {
-          float coolerFraction = (indoorTemperature - COOLER_START_TEMP_C) / (COOLER_FULL_TEMP_C - COOLER_START_TEMP_C);
-          coolerFraction = constrain(coolerFraction, 0.0, 1.0);
-          coolerDutyValue = coolerFraction * 255;
-          ventsOpen = outsideIsCooler;
-        }
-        break;
-
-      case CoolonyState::FAULT:
-        coolerDutyValue = 0;
-        ventsOpen = !isnan(outdoorTemperature)
-                    && outdoorTemperature >= FAULT_VENT_MIN_OUTDOOR_C
-                    && outdoorTemperature <= FAULT_VENT_MAX_OUTDOOR_C;
-        break;
-    }
-    ledcWrite(COOLER_PIN, coolerDutyValue);
-
-    // energy meters: only count while the replay day is running
-    if (!replayFinished) {
-      coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * hoursPerReading;
-
-      // shadow thermostat: decide on/off
-      if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
-        thermostatCoolerOn = true;
-      } else if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
-        thermostatCoolerOn = false;
-      }
-
-      // shadow thermostat: meter
-      if (thermostatCoolerOn) {
-        thermostatEnergyWh += COOLER_RATED_W * hoursPerReading;
-      }
-    }
+    // act
+    ledcWrite(COOLER_PIN, cycle.duty);
+    uint32_t ventPulseUs = cycle.ventsOpen ? VENT_OPEN_PULSE_US : VENT_CLOSED_PULSE_US;
+    ledcWrite(INLET_SERVO_PIN, colony::pulseWidthToDuty(ventPulseUs));
+    ledcWrite(CHIMNEY_SERVO_PIN, colony::pulseWidthToDuty(ventPulseUs));
 
     // end-of-day summary, printed once
-    if (replayFinished && !summaryPrinted) {
-      Serial.println();
-      Serial.println("--- replay finished ---");
-
-      Serial.print("Coolony:    ");
-      Serial.print(coolonyEnergyWh, 2);
-      Serial.println(" Wh");
-
-      Serial.print("Thermostat: ");
-      Serial.print(thermostatEnergyWh, 2);
-      Serial.println(" Wh");
-
-      if (thermostatEnergyWh > 0) {
-        float percentSaved = (thermostatEnergyWh - coolonyEnergyWh) / thermostatEnergyWh * 100.0;
-        Serial.print("Saved:      ");
-        Serial.print(percentSaved, 1);
-        Serial.println(" %");
-      } else {
-        Serial.println("Saved:      n/a");   // thermostat never ran: avoid dividing by zero
-      }
-
-      Serial.println();
+    if (replayClock.finished && !summaryPrinted) {
+      printSummary(controller.energy());
       summaryPrinted = true;
     }
-
-    // cooler plausibility check: on for COOLER_CHECK_MS without enough drop -> suspect
-    if (coolerDutyValue > 0) {
-      if (!coolerWatchRunning) {
-        coolerWatchRunning = true;
-        coolerWatchStartMs = now;
-        coolerWatchStartC = indoorTemperature;
-      } else if (now - coolerWatchStartMs >= COOLER_CHECK_MS) {
-        float dropC = coolerWatchStartC - indoorTemperature;
-        coolerSuspect = dropC < COOLER_MIN_DROP_C;
-        coolerWatchStartMs = now;
-        coolerWatchStartC = indoorTemperature;
-      }
-    } else {
-      coolerWatchRunning = false;
-      coolerSuspect = false;
-    }
-
-    uint32_t ventPulseUs = ventsOpen ? VENT_OPEN_PULSE_US : VENT_CLOSED_PULSE_US;
-    ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
-    ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
-
-    // heat alarm with hysteresis (on at 32 °C, off at 31 °C)
-    if (indoorTemperature >= ALARM_TEMP_C) {
-      tempAlarm = true;
-    } else if (indoorTemperature <= ALARM_CLEAR_TEMP_C) {
-      tempAlarm = false;
-    }
-    alarmActive = currentState == CoolonyState::FAULT || tempAlarm || coolerSuspect;
 
     // status line
     if (replayMode) {
@@ -328,29 +170,29 @@ void loop() {
       Serial.print(replayHour);
       Serial.print(" | ");
     }
-    printReading("indoor", indoorTemperature, indoorHumidity);
+    printReading("indoor", cycle.indoorC, indoorHumidity);
     Serial.print(" | ");
-    printReading("outdoor", outdoorTemperature, outdoorHumidity);
+    printReading("outdoor", cycle.outdoorC, outdoorHumidity);
     Serial.print(" | duty: ");
-    Serial.print(coolerDutyValue);
+    Serial.print(cycle.duty);
     Serial.print(" | vents: ");
-    Serial.print(ventsOpen ? "OPEN" : "CLOSED");
+    Serial.print(cycle.ventsOpen ? "OPEN" : "CLOSED");
     Serial.print(" | state: ");
-    Serial.print(stateName(currentState));
+    Serial.print(colony::stateName(cycle.state));
     Serial.print(" | alarm: ");
-    Serial.print(alarmActive ? "ON" : "OFF");
+    Serial.print(cycle.alarm ? "ON" : "OFF");
     Serial.print(" | energy: ");
-    Serial.print(coolonyEnergyWh, 2);
+    Serial.print(controller.energy().coolonyWh, 2);
     Serial.print(" Wh | thermo: ");
-    Serial.print(thermostatEnergyWh, 2);
+    Serial.print(controller.energy().thermostatWh, 2);
     Serial.print(" Wh");
     Serial.print(mqttClient.connected() ? " | mqtt: UP" : " | mqtt: DOWN");
     Serial.println();
 
-    if (replayFinished) {
-      drawSummary();
+    if (replayClock.finished) {
+      drawSummary(controller.energy());
     } else {
-      drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
+      drawStatus(cycle);
     }
 
     // publish status to MQTT every 10 s
@@ -358,14 +200,14 @@ void loop() {
       lastPublishMs = now;
 
       JsonDocument doc;
-      doc["state"] = stateName(currentState);
-      doc["indoor"] = indoorTemperature;
-      doc["outdoor"] = outdoorTemperature;
-      doc["duty"] = coolerDutyValue;
-      doc["vents"] = ventsOpen;
-      doc["alarm"] = alarmActive;
-      doc["energyWh"] = coolonyEnergyWh;
-      doc["thermoWh"] = thermostatEnergyWh;
+      doc["state"] = colony::stateName(cycle.state);
+      doc["indoor"] = cycle.indoorC;
+      doc["outdoor"] = cycle.outdoorC;
+      doc["duty"] = cycle.duty;
+      doc["vents"] = cycle.ventsOpen;
+      doc["alarm"] = cycle.alarm;
+      doc["energyWh"] = controller.energy().coolonyWh;
+      doc["thermoWh"] = controller.energy().thermostatWh;
 
       char payload[MQTT_PAYLOAD_SIZE];
       serializeJson(doc, payload);
@@ -377,21 +219,9 @@ void loop() {
   }
 
   // alarm beep pattern: the most urgent alarm wins
-  uint32_t beepPeriodMs = 0;
-  uint32_t beepOnMs = 0;
-  if (currentState == CoolonyState::FAULT) {
-    beepPeriodMs = FAULT_BEEP_PERIOD_MS;
-    beepOnMs = FAULT_BEEP_ON_MS;
-  } else if (tempAlarm) {
-    beepPeriodMs = HEAT_BEEP_PERIOD_MS;
-    beepOnMs = HEAT_BEEP_ON_MS;
-  } else if (coolerSuspect) {
-    beepPeriodMs = COOLER_BEEP_PERIOD_MS;
-    beepOnMs = COOLER_BEEP_ON_MS;
-  }
-
-  // alarmActive first: && short-circuits, so % never sees a 0 period
-  bool beepOn = alarmActive && (millis() % beepPeriodMs < beepOnMs);
+  colony::BeepPattern pattern = colony::chooseBeep(lastCycle.state, lastCycle.heatAlarm,
+                                                   lastCycle.coolerSuspect);
+  bool beepOn = colony::beepOn(pattern, millis());
   ledcWrite(BUZZER_PIN, beepOn ? BUZZER_ON_DUTY : 0);
 
   // MQTT auto-reconnect: one attempt every 5 s while disconnected
@@ -423,33 +253,52 @@ void printReading(const char* label, float temperature, float humidity) {
   }
 }
 
-uint32_t pulseWidthToDuty(uint32_t pulseWidthUs) {
-  return pulseWidthUs * (1UL << SERVO_PWM_RESOLUTION_BITS) / SERVO_PERIOD_US;
+void printSummary(const colony::EnergyMeters& energy) {
+  Serial.println();
+  Serial.println("--- replay finished ---");
+
+  Serial.print("Coolony:    ");
+  Serial.print(energy.coolonyWh, 2);
+  Serial.println(" Wh");
+
+  Serial.print("Thermostat: ");
+  Serial.print(energy.thermostatWh, 2);
+  Serial.println(" Wh");
+
+  if (energy.hasComparison()) {
+    Serial.print("Saved:      ");
+    Serial.print(energy.percentSaved(), 1);
+    Serial.println(" %");
+  } else {
+    Serial.println("Saved:      n/a");   // thermostat never ran: avoid dividing by zero
+  }
+
+  Serial.println();
 }
 
-void drawStatus(float indoorC, float outdoorC, bool ventsOpen) {
+void drawStatus(const colony::CycleResult& cycle) {
   display.clearDisplay();
   display.setTextSize(2);
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
-  display.println(stateName(currentState));
-  drawTemperatureLine("In:  ", 24, indoorC);
-  drawTemperatureLine("Out: ", 34, outdoorC);
+  display.println(colony::stateName(cycle.state));
+  drawTemperatureLine("In:  ", 24, cycle.indoorC);
+  drawTemperatureLine("Out: ", 34, cycle.outdoorC);
   display.setCursor(0, 44);
   display.print("Vents: ");
-  display.print(ventsOpen ? "OPEN" : "CLOSED");
+  display.print(cycle.ventsOpen ? "OPEN" : "CLOSED");
   display.setCursor(0, 54);
   display.print("Cooler: ");
-  uint8_t coolerPercent = (coolerDutyValue * 100) / 255;
+  uint8_t coolerPercent = (cycle.duty * 100) / 255;
   display.print(coolerPercent);
   display.print("%");
-  if (coolerSuspect) {
+  if (cycle.coolerSuspect) {
     display.print(" CHECK!");
   }
   display.display();
 }
 
-void drawSummary() {
+void drawSummary(const colony::EnergyMeters& energy) {
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
 
@@ -460,19 +309,18 @@ void drawSummary() {
   display.setTextSize(1);
   display.setCursor(0, 24);
   display.print("Coolony: ");
-  display.print(coolonyEnergyWh / 1000.0, 2);
+  display.print(energy.coolonyWh / 1000.0, 2);
   display.println(" kWh");
 
   display.setCursor(0, 36);
   display.print("Thermo:  ");
-  display.print(thermostatEnergyWh / 1000.0, 2);
+  display.print(energy.thermostatWh / 1000.0, 2);
   display.println(" kWh");
 
   display.setCursor(0, 48);
   display.print("Saved:   ");
-  if (thermostatEnergyWh > 0) {
-    float percentSaved = (thermostatEnergyWh - coolonyEnergyWh) / thermostatEnergyWh * 100.0;
-    display.print(percentSaved, 1);
+  if (energy.hasComparison()) {
+    display.print(energy.percentSaved(), 1);
     display.println("%");
   } else {
     display.println("n/a");
@@ -492,14 +340,4 @@ void drawTemperatureLine(const char* label, uint8_t y, float tempC) {
     display.print(tempC, 1);
     display.print("C");
   }
-}
-
-const char* stateName(CoolonyState coolonyState) {
-  switch (coolonyState) {
-    case CoolonyState::COMFORT: return "COMFORT";
-    case CoolonyState::PASSIVE: return "PASSIVE";
-    case CoolonyState::ACTIVE:  return "ACTIVE";
-    case CoolonyState::FAULT:   return "FAULT";
-  }
-  return "UNKNOWN";
 }
