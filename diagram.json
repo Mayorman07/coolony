@@ -9,7 +9,7 @@
       "id": "dht1",
       "top": -172.5,
       "left": -187.8,
-      "attrs": { "temperature": "27.8" }
+      "attrs": { "temperature": "34.8" }
     },
     {
       "type": "wokwi-dht22",
@@ -47,7 +47,8 @@
       "top": -151.2,
       "left": -564.6,
       "attrs": { "volume": "0.1" }
-    }
+    },
+    { "type": "wokwi-slide-switch", "id": "sw1", "top": -264.4, "left": 223.9, "attrs": {} }
   ],
   "connections": [
     [ "esp:TX", "$serialMonitor:RX", "", [] ],
@@ -72,7 +73,9 @@
     [ "oled1:GND", "esp:GND.1", "black", [ "v-48", "h614.4", "v163.2", "h9.6" ] ],
     [ "dht1:SDA", "esp:15", "green", [ "v403.2", "h672.1", "v-67.2", "h-19.2" ] ],
     [ "bz1:2", "esp:25", "green", [ "v105.6", "h786.8", "v115.2", "h0", "v19.2" ] ],
-    [ "bz1:1", "esp:GND.1", "black", [ "v19.2", "h230.4", "v297.6", "h38.4" ] ]
+    [ "bz1:1", "esp:GND.1", "black", [ "v19.2", "h230.4", "v297.6", "h38.4" ] ],
+    [ "sw1:2", "esp:GND.1", "black", [ "v0" ] ],
+    [ "sw1:3", "esp:18", "green", [ "v192", "h211.4", "v307.2" ] ]
   ],
   "dependencies": {}
 }

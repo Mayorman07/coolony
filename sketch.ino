@@ -1,3 +1,7 @@
+// Coolony v1.0: termite-mound-inspired greenhouse cooling controller (ESP32)
+// Passive vents first, proportional cooler only when needed, MQTT telemetry.
+// Simulated in Wokwi. MIT License. https://github.com/Mayorman07/coolony
+
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -12,14 +16,13 @@
 const unsigned long SENSOR_INTERVAL_MS = 2000;
 
 // --- Pins ---
-const uint8_t INDOOR_DHT_PIN    = 15;
-const uint8_t OUTDOOR_DHT_PIN   = 4;
-const uint8_t COOLER_PIN        = 27;
-const uint8_t INLET_SERVO_PIN   = 13;
-const uint8_t CHIMNEY_SERVO_PIN = 26;
-const uint8_t BUZZER_PIN = 25;
-const unsigned long COOLER_CHECK_MS = 30000;
-const float COOLER_MIN_DROP_C = 0.5;
+const uint8_t INDOOR_DHT_PIN      = 15;
+const uint8_t OUTDOOR_DHT_PIN     = 4;
+const uint8_t COOLER_PIN          = 27;
+const uint8_t INLET_SERVO_PIN     = 13;
+const uint8_t CHIMNEY_SERVO_PIN   = 26;
+const uint8_t BUZZER_PIN          = 25;
+const uint8_t STRATEGY_SWITCH_PIN = 18;
 
 // --- PWM / LEDC ---
 const uint8_t  COOLER_LEDC_CHANNEL        = 0;
@@ -32,18 +35,16 @@ const uint8_t  SERVO_PWM_RESOLUTION_BITS  = 14;
 const uint32_t SERVO_PERIOD_US            = 20000;
 const uint32_t VENT_CLOSED_PULSE_US       = 500;   // 0°
 const uint32_t VENT_OPEN_PULSE_US         = 1500;  // ~90°
-const uint8_t BUZZER_LEDC_CHANNEL = 4;
-const uint32_t BUZZER_FREQ_HZ = 2000;
-const uint8_t BUZZER_PWM_RESOLUTION_BITS = 8;
-const uint8_t BUZZER_ON_DUTY = 128;
-const uint32_t FAULT_BEEP_PERIOD_MS = 400;    // high priority: fast
-const uint32_t FAULT_BEEP_ON_MS = 200;
-const uint32_t HEAT_BEEP_PERIOD_MS = 1000;    // medium priority
-const uint32_t HEAT_BEEP_ON_MS = 150;
-const uint32_t COOLER_BEEP_PERIOD_MS = 3000;  // low priority: slow reminder
-const uint32_t COOLER_BEEP_ON_MS = 150;
-
-
+const uint8_t  BUZZER_LEDC_CHANNEL        = 4;
+const uint32_t BUZZER_FREQ_HZ             = 2000;
+const uint8_t  BUZZER_PWM_RESOLUTION_BITS = 8;
+const uint8_t  BUZZER_ON_DUTY             = 128;
+const uint32_t FAULT_BEEP_PERIOD_MS       = 400;   // high priority: fast
+const uint32_t FAULT_BEEP_ON_MS           = 200;
+const uint32_t HEAT_BEEP_PERIOD_MS        = 1000;  // medium priority
+const uint32_t HEAT_BEEP_ON_MS            = 150;
+const uint32_t COOLER_BEEP_PERIOD_MS      = 3000;  // low priority: slow reminder
+const uint32_t COOLER_BEEP_ON_MS          = 150;
 
 // --- Display (SSD1306, I2C) ---
 const uint8_t OLED_WIDTH_PX    = 128;
@@ -58,16 +59,17 @@ const float ACTIVE_EXIT_TEMP_C      = 28.0;
 const float OUTSIDE_COOLER_MARGIN_C = 1.0;
 const float COOLER_START_TEMP_C     = 26.0;
 const float COOLER_FULL_TEMP_C      = 32.0;
-const float ALARM_CLEAR_TEMP_C = 31.0;
-const float ALARM_TEMP_C = 32.0;
+const float ALARM_TEMP_C            = 32.0;
+const float ALARM_CLEAR_TEMP_C      = 31.0;
 
 // --- Fault handling ---
-const uint8_t FAULT_CONFIRM_READINGS   = 3;
-const float   FAULT_VENT_MIN_OUTDOOR_C = 10.0;
-const float   FAULT_VENT_MAX_OUTDOOR_C = 30.0;
+const uint8_t       FAULT_CONFIRM_READINGS   = 3;
+const float         FAULT_VENT_MIN_OUTDOOR_C = 10.0;
+const float         FAULT_VENT_MAX_OUTDOOR_C = 30.0;
+const unsigned long COOLER_CHECK_MS          = 30000;  // simulated; a real greenhouse would use ~30 min
+const float         COOLER_MIN_DROP_C        = 0.5;
 
 // --- Weather replay (synthetic hot summer day, hourly) ---
-const bool REPLAY_MODE = true;
 const uint8_t REPLAY_HOURS = 24;
 const uint8_t REPLAY_READINGS_PER_HOUR = 6;
 const float REPLAY_OUTDOOR_C[REPLAY_HOURS] = {
@@ -80,31 +82,46 @@ const float REPLAY_INDOOR_C[REPLAY_HOURS] = {
 };
 
 // --- Energy model (assumptions) ---
-const float COOLER_RATED_W = 1000.0;                              // assumed cooler power at 100%
-const float HOURS_PER_READING = REPLAY_MODE ? 1.0 / REPLAY_READINGS_PER_HOUR
-                                : SENSOR_INTERVAL_MS / 3600000.0;  // 2 s expressed in hours
+const float COOLER_RATED_W           = 1000.0;                              // assumed cooler power at 100%
+const float REPLAY_HOURS_PER_READING = 1.0 / REPLAY_READINGS_PER_HOUR;      // 10 simulated minutes
+const float LIVE_HOURS_PER_READING   = SENSOR_INTERVAL_MS / 3600000.0;      // 2 s expressed in hours
+
+// --- Network ---
+const char*    WIFI_SSID                = "Wokwi-GUEST";
+const char*    WIFI_PASSWORD            = "";
+const uint8_t  WIFI_CHANNEL             = 6;
+const uint32_t WIFI_CONNECT_TIMEOUT_MS  = 10000;
+const char*    MQTT_BROKER              = "broker.hivemq.com";
+const uint16_t MQTT_PORT                = 1883;
+const char*    MQTT_CLIENT_ID           = "coolony-x7k2qp";
+const char*    MQTT_TOPIC               = "coolony/x7k2qp/status";
+const uint32_t MQTT_PUBLISH_INTERVAL_MS = 10000;
+const uint32_t MQTT_RETRY_INTERVAL_MS   = 5000;
 
 // --- Runtime state (changes while running) ---
 enum class CoolonyState { COMFORT, PASSIVE, ACTIVE, FAULT };
-CoolonyState  currentState     = CoolonyState::COMFORT;
-int           coolerDutyValue  = 0;
-uint8_t       indoorFailCount  = 0;
-float         lastGoodIndoorC  = NAN;
-float coolonyEnergyWh = 0.0;
-bool tempAlarm = false;
-unsigned long lastSensorReadMs = 0;
-unsigned long lastPublishMs = 0;
-bool coolerWatchRunning = false;
+CoolonyState  currentState       = CoolonyState::COMFORT;
+int           coolerDutyValue    = 0;
+uint8_t       indoorFailCount    = 0;
+float         lastGoodIndoorC    = NAN;
+bool          tempAlarm          = false;
+bool          alarmActive        = false;
+bool          coolerWatchRunning = false;
 unsigned long coolerWatchStartMs = 0;
-float coolerWatchStartC = NAN;
-bool coolerSuspect = false;
-bool  thermostatCoolerOn = false;
-float thermostatEnergyWh = 0.0;
-uint16_t replayReadingIndex = 0;
-bool replayFinished = false;
-bool alarmActive = false;
-bool summaryPrinted = false;
-unsigned long lastMqttRetryMs = 0;
+float         coolerWatchStartC  = NAN;
+bool          coolerSuspect      = false;
+float         coolonyEnergyWh    = 0.0;
+bool          thermostatCoolerOn = false;
+float         thermostatEnergyWh = 0.0;
+bool          replayMode         = false;
+float         hoursPerReading    = 0.0;
+uint16_t      replayReadingIndex = 0;
+bool          replayFinished     = false;
+bool          summaryPrinted     = false;
+unsigned long lastSensorReadMs   = 0;
+unsigned long lastPublishMs      = 0;
+unsigned long lastMqttRetryMs    = 0;
+
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
 DHT outdoorSensor(OUTDOOR_DHT_PIN, DHTTYPE);
@@ -112,20 +129,15 @@ Adafruit_SSD1306 display(OLED_WIDTH_PX, OLED_HEIGHT_PX, &Wire, -1);
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 
-// --- Network ---
-const char* WIFI_SSID = "Wokwi-GUEST";
-const char* WIFI_PASSWORD = "";
-const uint8_t WIFI_CHANNEL = 6;
-const uint32_t WIFI_CONNECT_TIMEOUT_MS = 10000;
-const char* MQTT_BROKER = "broker.hivemq.com";
-const uint16_t MQTT_PORT = 1883;
-const char* MQTT_CLIENT_ID = "coolony-x7k2qp";
-const char* MQTT_TOPIC = "coolony/x7k2qp/status";
-const uint32_t MQTT_PUBLISH_INTERVAL_MS = 10000;
-const uint32_t MQTT_RETRY_INTERVAL_MS = 5000;
-
 void setup() {
   Serial.begin(115200);
+
+  // strategy switch: read once at boot (flip it, then restart, to change mode)
+  pinMode(STRATEGY_SWITCH_PIN, INPUT_PULLUP);
+  replayMode = digitalRead(STRATEGY_SWITCH_PIN) == LOW;
+  hoursPerReading = replayMode ? REPLAY_HOURS_PER_READING : LIVE_HOURS_PER_READING;
+  Serial.println(replayMode ? "Mode: REPLAY (24 h hot day)" : "Mode: LIVE (sensor sliders)");
+
   indoorSensor.begin();
   outdoorSensor.begin();
 
@@ -144,13 +156,16 @@ void setup() {
   }
 
   bool chimneyAttached = ledcAttachChannel(CHIMNEY_SERVO_PIN, SERVO_PWM_FREQ_HZ,
-                         SERVO_PWM_RESOLUTION_BITS, CHIMNEY_LEDC_CHANNEL);
+                                           SERVO_PWM_RESOLUTION_BITS, CHIMNEY_LEDC_CHANNEL);
   if (!chimneyAttached) {
     Serial.print("ERROR: Chimney vent PWM failure at GPIO ");
     Serial.println(CHIMNEY_SERVO_PIN);
   }
+
+  // safe default: vents closed at boot
   ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(VENT_CLOSED_PULSE_US));
   ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(VENT_CLOSED_PULSE_US));
+
   bool displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS);
   if (!displayReady) {
     Serial.print("ERROR: OLED not found at I2C address 0x");
@@ -160,16 +175,18 @@ void setup() {
     display.setTextSize(2);               // 2x size letters
     display.setTextColor(SSD1306_WHITE);  // pixels on = white
     display.setCursor(0, 0);              // top-left corner (x, y)
-    display.println("Coolony");           // write it on the whiteboard
+    display.println("Coolony");
     display.display();
   }
 
-  bool buzzerAttached = ledcAttachChannel(BUZZER_PIN, BUZZER_FREQ_HZ, BUZZER_PWM_RESOLUTION_BITS, BUZZER_LEDC_CHANNEL);
+  bool buzzerAttached = ledcAttachChannel(BUZZER_PIN, BUZZER_FREQ_HZ,
+                                          BUZZER_PWM_RESOLUTION_BITS, BUZZER_LEDC_CHANNEL);
   if (!buzzerAttached) {
     Serial.print("ERROR: Buzzer failure at GPIO ");
     Serial.println(BUZZER_PIN);
   }
 
+  // Wi-Fi: bounded wait, so a dead network never blocks cooling
   Serial.print("Connecting to Wi-Fi");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, WIFI_CHANNEL);
   unsigned long wifiStartMs = millis();
@@ -178,9 +195,11 @@ void setup() {
     Serial.print(".");
   }
   Serial.println();
+
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
-  mqttClient.setKeepAlive(60);   // seconds; slack for slow simulation and slow networks
-  mqttClient.setSocketTimeout(2);
+  mqttClient.setKeepAlive(60);    // seconds; slack for slow simulation and slow networks
+  mqttClient.setSocketTimeout(3); // seconds; caps how long a connect attempt can block
+
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print("Wi-Fi connected, IP: ");
     Serial.println(WiFi.localIP());
@@ -188,7 +207,7 @@ void setup() {
     if (isMqttConnected) {
       Serial.println("MQTT connected");
     } else {
-      Serial.print("MQTT connect failed, state:");
+      Serial.print("MQTT connect failed, state: ");
       Serial.println(mqttClient.state());
     }
   } else {
@@ -196,12 +215,11 @@ void setup() {
   }
 }
 
-
 void loop() {
-
   unsigned long now = millis();
   if (now - lastSensorReadMs >= SENSOR_INTERVAL_MS) {
     lastSensorReadMs = now;
+
     // Outdoor is read first: with Wi-Fi on, reading it straight after the
     // indoor DHT failed every time (DHT protocol is timing-sensitive).
     float outdoorTemperature = outdoorSensor.readTemperature();
@@ -210,24 +228,26 @@ void loop() {
     float indoorHumidity = indoorSensor.readHumidity();
     uint8_t replayHour = replayReadingIndex / REPLAY_READINGS_PER_HOUR;
 
-    if (REPLAY_MODE) {
+    // weather replay: overwrite the sensor temperatures with the synthetic day
+    if (replayMode) {
       if (replayHour < REPLAY_HOURS) {
-        indoorTemperature = REPLAY_INDOOR_C[replayHour];    // a. indoor array, slot replayHour
-        outdoorTemperature = REPLAY_OUTDOOR_C[replayHour ];
-        replayReadingIndex ++;
+        indoorTemperature = REPLAY_INDOOR_C[replayHour];
+        outdoorTemperature = REPLAY_OUTDOOR_C[replayHour];
+        replayReadingIndex++;
       } else {
         replayFinished = true;
       }
     }
+
+    // glitch filter: ignore up to 2 bad readings, hold the last good value
     if (isnan(indoorTemperature)) {
       if (indoorFailCount < FAULT_CONFIRM_READINGS) {
-        indoorFailCount ++;
+        indoorFailCount++;
       }
       if (indoorFailCount < FAULT_CONFIRM_READINGS) {
         indoorTemperature = lastGoodIndoorC;
       }
-    }
-    else {
+    } else {
       indoorFailCount = 0;
       lastGoodIndoorC = indoorTemperature;
     }
@@ -235,6 +255,7 @@ void loop() {
     bool outsideIsCooler = !isnan(outdoorTemperature)
                            && outdoorTemperature <= indoorTemperature - OUTSIDE_COOLER_MARGIN_C;
 
+    // decide: next state
     if (isnan(indoorTemperature)) {
       currentState = CoolonyState::FAULT;
     } else {
@@ -259,6 +280,7 @@ void loop() {
             currentState = CoolonyState::ACTIVE;
           }
           break;
+
         case CoolonyState::ACTIVE:
           if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
             currentState = CoolonyState::COMFORT;
@@ -269,7 +291,7 @@ void loop() {
       }
     }
 
-
+    // act: cooler and vents for the current state
     bool ventsOpen = false;
 
     switch (currentState) {
@@ -296,13 +318,12 @@ void loop() {
                     && outdoorTemperature >= FAULT_VENT_MIN_OUTDOOR_C
                     && outdoorTemperature <= FAULT_VENT_MAX_OUTDOOR_C;
         break;
-
     }
     ledcWrite(COOLER_PIN, coolerDutyValue);
 
     // energy meters: only count while the replay day is running
     if (!replayFinished) {
-      coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * HOURS_PER_READING;
+      coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * hoursPerReading;
 
       // shadow thermostat: decide on/off
       if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
@@ -313,10 +334,11 @@ void loop() {
 
       // shadow thermostat: meter
       if (thermostatCoolerOn) {
-        thermostatEnergyWh += COOLER_RATED_W * HOURS_PER_READING;
+        thermostatEnergyWh += COOLER_RATED_W * hoursPerReading;
       }
     }
 
+    // end-of-day summary, printed once
     if (replayFinished && !summaryPrinted) {
       Serial.println();
       Serial.println("--- replay finished ---");
@@ -342,7 +364,8 @@ void loop() {
       summaryPrinted = true;
     }
 
-    if (coolerDutyValue > 0) {                 // cooler is ON
+    // cooler plausibility check: on for COOLER_CHECK_MS without enough drop -> suspect
+    if (coolerDutyValue > 0) {
       if (!coolerWatchRunning) {
         coolerWatchRunning = true;
         coolerWatchStartMs = now;
@@ -350,31 +373,36 @@ void loop() {
       } else if (now - coolerWatchStartMs >= COOLER_CHECK_MS) {
         float dropC = coolerWatchStartC - indoorTemperature;
         coolerSuspect = dropC < COOLER_MIN_DROP_C;
-        coolerWatchStartMs  = now;
+        coolerWatchStartMs = now;
         coolerWatchStartC = indoorTemperature;
       }
     } else {
       coolerWatchRunning = false;
       coolerSuspect = false;
     }
+
     uint32_t ventPulseUs = ventsOpen ? VENT_OPEN_PULSE_US : VENT_CLOSED_PULSE_US;
     ledcWrite(INLET_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
     ledcWrite(CHIMNEY_SERVO_PIN, pulseWidthToDuty(ventPulseUs));
 
+    // heat alarm with hysteresis (on at 32 °C, off at 31 °C)
     if (indoorTemperature >= ALARM_TEMP_C) {
       tempAlarm = true;
     } else if (indoorTemperature <= ALARM_CLEAR_TEMP_C) {
       tempAlarm = false;
     }
     alarmActive = currentState == CoolonyState::FAULT || tempAlarm || coolerSuspect;
-    Serial.print("hour: ");
-    Serial.print(replayHour);
-    Serial.print(" | ");
+
+    // status line
+    if (replayMode) {
+      Serial.print("hour: ");
+      Serial.print(replayHour);
+      Serial.print(" | ");
+    }
     printReading("indoor", indoorTemperature, indoorHumidity);
     Serial.print(" | ");
     printReading("outdoor", outdoorTemperature, outdoorHumidity);
-    Serial.print(" | ");
-    Serial.print("duty: ");
+    Serial.print(" | duty: ");
     Serial.print(coolerDutyValue);
     Serial.print(" | vents: ");
     Serial.print(ventsOpen ? "OPEN" : "CLOSED");
@@ -384,17 +412,18 @@ void loop() {
     Serial.print(alarmActive ? "ON" : "OFF");
     Serial.print(" | energy: ");
     Serial.print(coolonyEnergyWh, 2);
-    Serial.print(" Wh");
-    Serial.print(" | thermo: ");
+    Serial.print(" Wh | thermo: ");
     Serial.print(thermostatEnergyWh, 2);
     Serial.print(" Wh");
     Serial.print(mqttClient.connected() ? " | mqtt: UP" : " | mqtt: DOWN");
     Serial.println();
+
     if (replayFinished) {
       drawSummary();
     } else {
       drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
     }
+
     // publish status to MQTT every 10 s
     if (now - lastPublishMs >= MQTT_PUBLISH_INTERVAL_MS && mqttClient.connected()) {
       lastPublishMs = now;
@@ -417,6 +446,7 @@ void loop() {
       }
     }
   }
+
   // alarm beep pattern: the most urgent alarm wins
   uint32_t beepPeriodMs = 0;
   uint32_t beepOnMs = 0;
@@ -431,6 +461,7 @@ void loop() {
     beepOnMs = COOLER_BEEP_ON_MS;
   }
 
+  // alarmActive first: && short-circuits, so % never sees a 0 period
   bool beepOn = alarmActive && (millis() % beepPeriodMs < beepOnMs);
   ledcWrite(BUZZER_PIN, beepOn ? BUZZER_ON_DUTY : 0);
 
@@ -450,15 +481,12 @@ void loop() {
   mqttClient.loop();
 }
 
-
 void printReading(const char* label, float temperature, float humidity) {
-
   Serial.print(label);
   Serial.print(": ");
   if (isnan(temperature) || isnan(humidity)) {
     Serial.print("SENSOR FAULT");
-  }
-  else {
+  } else {
     Serial.print(temperature, 1);
     Serial.print(" C ");
     Serial.print(humidity, 0);
@@ -524,8 +552,6 @@ void drawSummary() {
   display.display();
 }
 
-
-
 void drawTemperatureLine(const char* label, uint8_t y, float tempC) {
   display.setTextSize(1);
   display.setCursor(0, y);
@@ -539,14 +565,12 @@ void drawTemperatureLine(const char* label, uint8_t y, float tempC) {
   }
 }
 
-
 const char* stateName(CoolonyState coolonyState) {
   switch (coolonyState) {
-    case CoolonyState::COMFORT:   return "COMFORT";
+    case CoolonyState::COMFORT: return "COMFORT";
     case CoolonyState::PASSIVE: return "PASSIVE";
-    case CoolonyState::ACTIVE: return "ACTIVE";
-    case CoolonyState::FAULT: return "FAULT";
-
+    case CoolonyState::ACTIVE:  return "ACTIVE";
+    case CoolonyState::FAULT:   return "FAULT";
   }
   return "UNKNOWN";
 }
