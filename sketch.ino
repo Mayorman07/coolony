@@ -73,6 +73,8 @@ bool coolerWatchRunning = false;
 unsigned long coolerWatchStartMs = 0;
 float coolerWatchStartC = NAN;
 bool coolerSuspect = false;
+bool  thermostatCoolerOn = false;
+float thermostatEnergyWh = 0.0;
 
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
@@ -218,6 +220,17 @@ void loop() {
     }
     ledcWrite(COOLER_PIN, coolerDutyValue);
     coolonyEnergyWh += COOLER_RATED_W * (coolerDutyValue / 255.0) * HOURS_PER_READING;
+    // shadow thermostat: decide on/off
+    if (indoorTemperature >= COMFORT_EXIT_TEMP_C) {
+      thermostatCoolerOn = true;
+    } else if (indoorTemperature <= COMFORT_RETURN_TEMP_C) {
+      thermostatCoolerOn = false;
+    }
+
+    // shadow thermostat: meter
+    if (thermostatCoolerOn) {
+      thermostatEnergyWh += COOLER_RATED_W * HOURS_PER_READING;
+    }
     if (coolerDutyValue > 0) {                 // cooler is ON
       if (!coolerWatchRunning) {
         coolerWatchRunning = true;
@@ -258,6 +271,9 @@ void loop() {
     Serial.print(alarmActive ? "ON" : "OFF");
     Serial.print(" | energy: ");
     Serial.print(coolonyEnergyWh, 2);
+    Serial.print(" Wh");
+    Serial.print(" | thermo: ");
+    Serial.print(thermostatEnergyWh, 2);
     Serial.print(" Wh");
     Serial.println();
     drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
