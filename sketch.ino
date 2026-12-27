@@ -1,3 +1,6 @@
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
 #include <DHT.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
@@ -90,6 +93,7 @@ float         lastGoodIndoorC  = NAN;
 float coolonyEnergyWh = 0.0;
 bool tempAlarm = false;
 unsigned long lastSensorReadMs = 0;
+unsigned long lastPublishMs = 0;
 bool coolerWatchRunning = false;
 unsigned long coolerWatchStartMs = 0;
 float coolerWatchStartC = NAN;
@@ -100,13 +104,25 @@ uint16_t replayReadingIndex = 0;
 bool replayFinished = false;
 bool alarmActive = false;
 bool summaryPrinted = false;
-
+unsigned long lastMqttRetryMs = 0;
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
 DHT outdoorSensor(OUTDOOR_DHT_PIN, DHTTYPE);
 Adafruit_SSD1306 display(OLED_WIDTH_PX, OLED_HEIGHT_PX, &Wire, -1);
+WiFiClient wifiClient;
+PubSubClient mqttClient(wifiClient);
 
-
+// --- Network ---
+const char* WIFI_SSID = "Wokwi-GUEST";
+const char* WIFI_PASSWORD = "";
+const uint8_t WIFI_CHANNEL = 6;
+const uint32_t WIFI_CONNECT_TIMEOUT_MS = 10000;
+const char* MQTT_BROKER = "broker.hivemq.com";
+const uint16_t MQTT_PORT = 1883;
+const char* MQTT_CLIENT_ID = "coolony-x7k2qp";
+const char* MQTT_TOPIC = "coolony/x7k2qp/status";
+const uint32_t MQTT_PUBLISH_INTERVAL_MS = 10000;
+const uint32_t MQTT_RETRY_INTERVAL_MS = 5000;
 
 void setup() {
   Serial.begin(115200);
@@ -153,17 +169,45 @@ void setup() {
     Serial.print("ERROR: Buzzer failure at GPIO ");
     Serial.println(BUZZER_PIN);
   }
+
+  Serial.print("Connecting to Wi-Fi");
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, WIFI_CHANNEL);
+  unsigned long wifiStartMs = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - wifiStartMs < WIFI_CONNECT_TIMEOUT_MS) {
+    delay(250);
+    Serial.print(".");
+  }
+  Serial.println();
+  mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
+  mqttClient.setKeepAlive(60);   // seconds; slack for slow simulation and slow networks
+  mqttClient.setSocketTimeout(2);
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("Wi-Fi connected, IP: ");
+    Serial.println(WiFi.localIP());
+    bool isMqttConnected = mqttClient.connect(MQTT_CLIENT_ID);
+    if (isMqttConnected) {
+      Serial.println("MQTT connected");
+    } else {
+      Serial.print("MQTT connect failed, state:");
+      Serial.println(mqttClient.state());
+    }
+  } else {
+    Serial.println("WARNING: no Wi-Fi, running offline");
+  }
 }
+
 
 void loop() {
 
   unsigned long now = millis();
   if (now - lastSensorReadMs >= SENSOR_INTERVAL_MS) {
     lastSensorReadMs = now;
-    float indoorTemperature = indoorSensor.readTemperature();
-    float indoorHumidity = indoorSensor.readHumidity();
+    // Outdoor is read first: with Wi-Fi on, reading it straight after the
+    // indoor DHT failed every time (DHT protocol is timing-sensitive).
     float outdoorTemperature = outdoorSensor.readTemperature();
     float outdoorHumidity = outdoorSensor.readHumidity();
+    float indoorTemperature = indoorSensor.readTemperature();
+    float indoorHumidity = indoorSensor.readHumidity();
     uint8_t replayHour = replayReadingIndex / REPLAY_READINGS_PER_HOUR;
 
     if (REPLAY_MODE) {
@@ -344,14 +388,36 @@ void loop() {
     Serial.print(" | thermo: ");
     Serial.print(thermostatEnergyWh, 2);
     Serial.print(" Wh");
+    Serial.print(mqttClient.connected() ? " | mqtt: UP" : " | mqtt: DOWN");
     Serial.println();
     if (replayFinished) {
       drawSummary();
     } else {
       drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
     }
+    // publish status to MQTT every 10 s
+    if (now - lastPublishMs >= MQTT_PUBLISH_INTERVAL_MS && mqttClient.connected()) {
+      lastPublishMs = now;
+
+      JsonDocument doc;
+      doc["state"] = stateName(currentState);
+      doc["indoor"] = indoorTemperature;
+      doc["outdoor"] = outdoorTemperature;
+      doc["duty"] = coolerDutyValue;
+      doc["vents"] = ventsOpen;
+      doc["alarm"] = alarmActive;
+      doc["energyWh"] = coolonyEnergyWh;
+      doc["thermoWh"] = thermostatEnergyWh;
+
+      char payload[256];
+      serializeJson(doc, payload);
+
+      if (!mqttClient.publish(MQTT_TOPIC, payload)) {
+        Serial.println("MQTT publish failed");
+      }
+    }
   }
-    // alarm beep pattern: the most urgent alarm wins
+  // alarm beep pattern: the most urgent alarm wins
   uint32_t beepPeriodMs = 0;
   uint32_t beepOnMs = 0;
   if (currentState == CoolonyState::FAULT) {
@@ -365,9 +431,23 @@ void loop() {
     beepOnMs = COOLER_BEEP_ON_MS;
   }
 
-  // alarmActive first: && short-circuits, so % never sees a 0 period
   bool beepOn = alarmActive && (millis() % beepPeriodMs < beepOnMs);
   ledcWrite(BUZZER_PIN, beepOn ? BUZZER_ON_DUTY : 0);
+
+  // MQTT auto-reconnect: one attempt every 5 s while disconnected
+  if (!mqttClient.connected() && millis() - lastMqttRetryMs >= MQTT_RETRY_INTERVAL_MS) {
+    lastMqttRetryMs = millis();
+    if (WiFi.status() == WL_CONNECTED) {
+      if (mqttClient.connect(MQTT_CLIENT_ID)) {
+        Serial.println("MQTT reconnected");
+      } else {
+        Serial.print("MQTT reconnect failed, state: ");
+        Serial.println(mqttClient.state());
+      }
+    }
+  }
+
+  mqttClient.loop();
 }
 
 
