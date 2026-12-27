@@ -1,0 +1,7 @@
+# Wokwi for VS Code: simulate the PlatformIO build with the circuit in diagram.json.
+# Build first (pio run -e esp32dev), then run "Wokwi: Start Simulator".
+[wokwi]
+version = 1
+# factory image = bootloader + partition table + app, merged by the pioarduino build
+firmware = ".pio/build/esp32dev/firmware.factory.bin"
+elf = ".pio/build/esp32dev/firmware.elf"
