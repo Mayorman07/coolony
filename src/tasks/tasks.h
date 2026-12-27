@@ -41,6 +41,13 @@ constexpr uint32_t    COLONY_STACK_BYTES = 6144;
 constexpr UBaseType_t COLONY_PRIORITY    = 2;
 constexpr BaseType_t  COLONY_CORE        = 1;
 
+// --- Watchdog subscriptions ------------------------------------------------
+// Workers and Colony subscribe to the Task Watchdog Timer and feed it once
+// per loop: if either hangs for WDT_TIMEOUT_MS, the chip resets into the
+// safe state. Soldier and Alates are not subscribed: a hung Soldier loses
+// the buzzer and a hung Alates loses telemetry, but neither stops cooling,
+// and resetting the controller for them would interrupt cooling instead.
+
 // --- Soldier: alarms and health -------------------------------------------
 // Core 0, on purpose: its 10 ms tick would otherwise preempt Workers in the
 // middle of a timing-critical DHT22 read on core 1. On core 0 it can never
@@ -63,6 +70,13 @@ constexpr BaseType_t  SOLDIER_CORE        = 0;
 constexpr uint32_t    ALATES_STACK_BYTES = 8192;
 constexpr UBaseType_t ALATES_PRIORITY    = 1;
 constexpr BaseType_t  ALATES_CORE        = 0;
+
+// Task handles, set in setup() when each task is created. Soldier uses them
+// to read stack high-water marks. nullptr if the task failed to start.
+extern TaskHandle_t g_workersTaskHandle;
+extern TaskHandle_t g_colonyTaskHandle;
+extern TaskHandle_t g_soldierTaskHandle;
+extern TaskHandle_t g_alatesTaskHandle;
 
 // Each task module offers a setup function, called from setup() before any
 // task starts, and the task function itself.

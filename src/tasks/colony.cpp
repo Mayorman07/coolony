@@ -7,9 +7,11 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <esp_task_wdt.h>
 
 #include "colony_logic.h"
 #include "config.h"
+#include "health.h"
 #include "serial_log.h"
 #include "shared.h"
 #include "tasks/tasks.h"
@@ -30,6 +32,7 @@ static void printReading(LineBuffer& line, const char* label, float temperature,
 static void printSummary(const colony::EnergyMeters& energy);
 static void drawStatus(const colony::CycleResult& cycle);
 static void drawSummary(const colony::EnergyMeters& energy);
+static void drawHealthLine();
 static void drawTemperatureLine(const char* label, uint8_t y, float tempC);
 
 void colonySetupActuators() {
@@ -76,11 +79,19 @@ void colonySetup(bool replayMode) {
 }
 
 void colonyTask(void* /*parameter*/) {
+  esp_task_wdt_add(nullptr);  // a hung Colony task resets the chip (tasks.h)
   uint32_t cycle = 0;
 
   for (;;) {
     SensorReading reading;
+    // Waits at most READING_TIMEOUT_MS (5 s), well inside WDT_TIMEOUT_MS (8 s),
+    // so a missing reading never starves the watchdog by itself.
     bool received = xQueueReceive(g_readingQueue, &reading, pdMS_TO_TICKS(READING_TIMEOUT_MS)) == pdTRUE;
+
+    // alive: feed the watchdog and bump the heartbeat Soldier watches
+    esp_task_wdt_reset();
+    g_colonyHeartbeat++;
+
     if (!received) {
       // No reading from Workers in time. Treat both sensors as failed: in
       // LIVE mode the glitch filter counts it as a bad indoor reading (FAULT
@@ -170,6 +181,18 @@ void colonyTask(void* /*parameter*/) {
     } else {
       drawStatus(result);
     }
+
+#if SIMULATE_HANG
+    // Watchdog test hook (see config.h): block forever without feeding the
+    // watchdog, like a task stuck on a lock that is never released.
+    if (cycle == SIMULATE_HANG_AFTER_CYCLES) {
+      logLine("SIMULATE_HANG: Colony hangs now, watchdog reset expected in %lu ms",
+              static_cast<unsigned long>(WDT_TIMEOUT_MS));
+      for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+      }
+    }
+#endif
   }
 }
 
@@ -224,6 +247,7 @@ static void drawStatus(const colony::CycleResult& cycle) {
   display.setTextColor(SSD1306_WHITE);
   display.setCursor(0, 0);
   display.println(colony::stateName(cycle.state));
+  drawHealthLine();
   drawTemperatureLine("In:  ", 24, cycle.indoorC);
   drawTemperatureLine("Out: ", 34, cycle.outdoorC);
   display.setCursor(0, 44);
@@ -269,6 +293,23 @@ static void drawSummary(const colony::EnergyMeters& energy) {
   }
 
   display.display();
+}
+
+static void drawHealthLine() {
+  // "Up 2h14m  Reboots: 0" in the 8-pixel gap between the large state text
+  // (rows 0-15) and the "In:" line (row 24). 21 characters fill the 128 px
+  // width at 6 px each; drop to one space if the text would be longer.
+  char uptime[12];
+  colony::formatUptime(uptimeSeconds(), uptime, sizeof(uptime));
+  char text[32];
+  unsigned long reboots = static_cast<unsigned long>(rebootCount());
+  int length = snprintf(text, sizeof(text), "Up %s  Reboots: %lu", uptime, reboots);
+  if (length > 21) {
+    snprintf(text, sizeof(text), "Up %s Reboots: %lu", uptime, reboots);
+  }
+  display.setTextSize(1);
+  display.setCursor(0, 16);
+  display.print(text);
 }
 
 static void drawTemperatureLine(const char* label, uint8_t y, float tempC) {

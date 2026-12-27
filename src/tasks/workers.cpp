@@ -3,6 +3,7 @@
 // touches the sensors.
 
 #include <DHT.h>
+#include <esp_task_wdt.h>
 
 #include "config.h"
 #include "serial_log.h"
@@ -18,6 +19,8 @@ void workersSetup() {
 }
 
 void workersTask(void* /*parameter*/) {
+  esp_task_wdt_add(nullptr);  // a hung Workers task resets the chip (tasks.h)
+
   uint32_t sequence = 0;
   TickType_t lastWake = xTaskGetTickCount();
 
@@ -49,6 +52,10 @@ void workersTask(void* /*parameter*/) {
       logLine("WARNING: reading queue full, reading %lu dropped (%lu total)",
               static_cast<unsigned long>(reading.sequence), static_cast<unsigned long>(dropped));
     }
+
+    // alive: feed the watchdog and bump the heartbeat Soldier watches
+    esp_task_wdt_reset();
+    g_workersHeartbeat++;
 
     // Fixed rate: the next read starts SENSOR_INTERVAL_MS after the last
     // one started, however long this iteration took.

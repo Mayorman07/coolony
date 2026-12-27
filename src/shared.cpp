@@ -5,6 +5,8 @@
 QueueHandle_t g_readingQueue = nullptr;
 std::atomic<bool> g_mqttConnected{false};
 std::atomic<uint32_t> g_droppedReadings{0};
+std::atomic<uint32_t> g_workersHeartbeat{0};
+std::atomic<uint32_t> g_colonyHeartbeat{0};
 
 // Why xSemaphoreCreateMutex() and not a binary semaphore: a FreeRTOS mutex
 // has priority inheritance. If a low-priority task (Alates, priority 1)

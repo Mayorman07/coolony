@@ -57,6 +57,11 @@ extern std::atomic<bool> g_mqttConnected;
 // Readings Workers could not queue because the queue was full.
 extern std::atomic<uint32_t> g_droppedReadings;
 
+// Heartbeats: each critical task increments its counter once per loop.
+// Soldier warns when one stops moving (before the watchdog resets the chip).
+extern std::atomic<uint32_t> g_workersHeartbeat;
+extern std::atomic<uint32_t> g_colonyHeartbeat;
+
 // Creates the queue and the mutex. Call once from setup(), before any task
 // starts. Returns false if FreeRTOS could not allocate them.
 bool sharedInit();

@@ -107,6 +107,24 @@ constexpr uint32_t SOLDIER_PERIOD_MS       = 10;    // buzzer pattern resolution
 constexpr uint32_t ALATES_PERIOD_MS        = 100;   // network housekeeping (mqtt.loop) rate
 constexpr size_t   LOG_LINE_MAX            = 256;   // longest serial line, including CRLF
 
+// --- Soldier: watchdog and health ---
+constexpr uint32_t WDT_TIMEOUT_MS           = 8000;   // > READING_TIMEOUT_MS + one cycle's work
+constexpr uint32_t HEALTH_CHECK_MS          = 1000;   // how often Soldier checks heartbeats
+constexpr uint32_t HEARTBEAT_STALE_MS       = 6000;   // warn before the watchdog fires (8 s)
+constexpr uint32_t STACK_REPORT_INTERVAL_MS = 30000;  // log stack high-water marks this often
+constexpr uint32_t STACK_WARN_BYTES         = 512;    // warn if a task has less stack left
+
+// --- Watchdog test hook ---
+// Set to 1 to prove the watchdog works (e.g. in Wokwi): after
+// SIMULATE_HANG_AFTER_CYCLES cycles, Colony blocks forever without feeding
+// the task watchdog. Soldier reports the stale heartbeat, then the watchdog
+// resets the chip after WDT_TIMEOUT_MS; it boots with cooler off and vents
+// closed, and the OLED shows "Reboots: 1". Note that the cooler and vents
+// hold their last setting during those 8 s.
+// MUST stay 0 in committed code: CI fails the build otherwise.
+#define SIMULATE_HANG 0
+constexpr uint32_t SIMULATE_HANG_AFTER_CYCLES = 10;
+
 // --- Network ---
 // Wokwi's guest network has no password; this is not a secret.
 constexpr const char* WIFI_SSID                = "Wokwi-GUEST";
@@ -123,4 +141,6 @@ constexpr uint32_t    MQTT_RETRY_INTERVAL_MS   = 5000;   // first reconnect dela
 constexpr uint32_t    MQTT_RETRY_MAX_MS        = 60000;  // ... doubling up to this (backoff)
 constexpr uint16_t    MQTT_KEEPALIVE_S         = 60;  // slack for slow simulation and slow networks
 constexpr uint16_t    MQTT_SOCKET_TIMEOUT_S    = 3;   // caps how long a connect attempt can block
-constexpr size_t      MQTT_PAYLOAD_SIZE        = 256;
+constexpr size_t      MQTT_PAYLOAD_SIZE        = 384;  // JSON text; about 210 bytes at worst today
+constexpr uint16_t    MQTT_BUFFER_SIZE         = 512;  // PubSubClient packet buffer (default 256):
+                                                       // header + topic + payload must fit
