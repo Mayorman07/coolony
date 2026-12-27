@@ -96,6 +96,17 @@ constexpr float REPLAY_HOURS_PER_READING =
 constexpr float LIVE_HOURS_PER_READING =
     static_cast<float>(SENSOR_INTERVAL_MS / 3600000.0);   // 2 s expressed in hours
 
+// --- FreeRTOS tasks: timing and shared data ---
+// (priorities, stack sizes and cores live in src/tasks/tasks.h)
+constexpr uint32_t DHT_READ_SPACING_MS     = 250;   // gap between the outdoor and indoor DHT22 reads;
+                                                    // a starting value, to be confirmed in Wokwi
+constexpr uint8_t  READING_QUEUE_LENGTH    = 4;     // Workers -> Colony; 4 readings = 8 s of slack
+constexpr uint32_t READING_TIMEOUT_MS      = 5000;  // Colony gives up waiting for a reading after this
+constexpr uint32_t STATUS_MUTEX_TIMEOUT_MS = 50;    // the mutex is only held for a struct copy
+constexpr uint32_t SOLDIER_PERIOD_MS       = 10;    // buzzer pattern resolution
+constexpr uint32_t ALATES_PERIOD_MS        = 100;   // network housekeeping (mqtt.loop) rate
+constexpr size_t   LOG_LINE_MAX            = 256;   // longest serial line, including CRLF
+
 // --- Network ---
 // Wokwi's guest network has no password; this is not a secret.
 constexpr const char* WIFI_SSID                = "Wokwi-GUEST";
@@ -108,7 +119,8 @@ constexpr uint16_t    MQTT_PORT                = 1883;
 constexpr const char* MQTT_CLIENT_ID           = "coolony-x7k2qp";
 constexpr const char* MQTT_TOPIC               = "coolony/x7k2qp/status";
 constexpr uint32_t    MQTT_PUBLISH_INTERVAL_MS = 10000;
-constexpr uint32_t    MQTT_RETRY_INTERVAL_MS   = 5000;
+constexpr uint32_t    MQTT_RETRY_INTERVAL_MS   = 5000;   // first reconnect delay ...
+constexpr uint32_t    MQTT_RETRY_MAX_MS        = 60000;  // ... doubling up to this (backoff)
 constexpr uint16_t    MQTT_KEEPALIVE_S         = 60;  // slack for slow simulation and slow networks
 constexpr uint16_t    MQTT_SOCKET_TIMEOUT_S    = 3;   // caps how long a connect attempt can block
 constexpr size_t      MQTT_PAYLOAD_SIZE        = 256;
