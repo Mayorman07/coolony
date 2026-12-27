@@ -3,15 +3,20 @@
 ESP32 greenhouse cooling controller inspired by termite mounds. Free
 passive airflow comes first; active cooling only kicks in when it has to.
 
-> Work in progress (Day 7 of 14). Simulated in Wokwi, no physical hardware yet.
+> **v1.0** (Day 8 of 14). Simulated in Wokwi, no physical hardware yet.
+> v2 (FreeRTOS tasks, watchdog, unit tests, CI) is in progress.
 
 ## Try it
 
 [Open the simulation in Wokwi](https://wokwi.com/projects/483841029977513985)
 
-Replay mode is on by default (`REPLAY_MODE` in `sketch.ino`): Coolony
-replays a hot summer day and shows its energy result after about
-5 minutes. Set it to `false` to drive the sensors with the Wokwi sliders.
+Pick a mode with the **slide switch** before pressing Play (it is read
+once at boot, like a DIP switch, so restart after flipping it):
+
+- **Switch to the right: REPLAY.** Coolony replays a hot summer day and
+  shows its energy result after about 5 minutes.
+- **Switch to the left: LIVE.** Click the DHT22 sensors and drag their
+  temperature sliders to drive Coolony yourself.
 
 To watch Coolony live from another device, see [Telemetry (MQTT)](#telemetry-mqtt).
 
@@ -36,7 +41,7 @@ Coolony uses the same order of operations for a greenhouse:
 - **Fail-safe:** detects bad or missing sensor readings and drops into a
   safe state instead of driving actuators on bad data.
 
-## Planned v1 architecture
+## v1 architecture
 
 ```text
 Indoor DHT22  ──┐                    ┌──► Inlet vent servo
@@ -47,7 +52,7 @@ Strategy switch ───────┘             ├──► OLED status di
                                      └──► MQTT telemetry (every 10 s)
 ```
 
-## Wiring (built so far)
+## Wiring
 
 | Part          | ESP32 pin |
 |---------------|-----------|
@@ -58,6 +63,7 @@ Strategy switch ───────┘             ├──► OLED status di
 | Chimney vent servo (V+ 5 V) | GPIO 26 (PWM 50 Hz, 14-bit, LEDC channel 3) |
 | Buzzer | GPIO 25 (PWM 2 kHz, 8-bit, LEDC channel 4) |
 | SSD1306 OLED 128×64 (I2C, address 0x3C) | SDA GPIO 21, SCL GPIO 22 |
+| Mode slide switch (middle pin to GND) | GPIO 18 (internal pull-up: LOW = REPLAY, HIGH = LIVE) |
 
 ## How Coolony decides (state machine)
 
@@ -151,8 +157,11 @@ meter (energy = power × time).
 
 **Weather replay:** Coolony replays a synthetic 24-hour hot summer day
 (hourly indoor and outdoor temperatures, 6 readings per simulated hour).
-At the end of the day both meters freeze and the result is shown on
-serial and on the OLED.
+At the end of the day both meters freeze, the result is shown on serial
+and on the OLED, and Coolony holds the last hour's temperatures so live
+sensor values can't drive the cooler behind the summary screen.
+
+![Wokwi at the end of the replay day: DAY DONE on the OLED and the energy summary on serial](docs/images/replay-day-done.png)
 
 | Controller | Cooler energy over the day |
 |---|---|
@@ -195,6 +204,8 @@ broker `broker.hivemq.com` (port 1883), on the topic
 connect to `broker.hivemq.com`, and subscribe to `coolony/x7k2qp/#`
 while the Wokwi simulation runs.
 
+![Coolony status messages arriving in the HiveMQ web client](docs/images/hivemq-telemetry.png)
+
 - **Cooling never depends on the network.** Wi-Fi gets 10 s to connect
   at boot; after that Coolony runs offline and keeps controlling the
   greenhouse.
@@ -213,12 +224,35 @@ while the Wokwi simulation runs.
   write the topic. Fine for demo data; a real deployment would use a
   private broker with TLS (port 8883) and credentials.
 - **Reconnect blocks briefly:** a reconnect attempt can pause the
-  control loop for up to about 2 s. v2 moves networking into its own
+  control loop for up to about 3 s (socket timeout). v2 moves networking into its own
   FreeRTOS task, so cooling never waits for the network.
 - **DHT22 timing quirk:** with Wi-Fi on, the outdoor sensor failed every
   time it was read straight after the indoor one. Reading it first fixed
   this. The DHT22 protocol depends on microsecond timing, so v2 spaces
   out sensor reads.
+- **Mode is chosen at boot:** flipping the switch while running has no
+  effect until the next restart. This is deliberate (no mid-day mode
+  change corrupting the energy meters).
+
+## Testing (v1.0)
+
+Every feature was tested by hand in Wokwi before release:
+
+| # | Test | Result |
+|---|---|---|
+| 1 | LIVE, indoor 24 °C: COMFORT, vents closed, cooler off | pass |
+| 2 | LIVE, indoor 28 °C, outdoor 20 °C: PASSIVE, vents open, cooler off | pass |
+| 3 | LIVE, indoor 33 °C, outdoor 35 °C: ACTIVE, cooler 100%, heat beep | pass |
+| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED | pass |
+| 5 | Indoor sensor unplugged: 2 readings held, then FAULT, fast beep, recovery on reconnect | pass |
+| 6 | Wrong Wi-Fi name: warning, offline control continues | pass |
+| 7 | REPLAY full day: 7576.47 vs 11000.00 Wh, 31.1% saved (matches hand calculation) | pass |
+| 8 | MQTT: JSON arrives in the HiveMQ web client, reconnects after drops | pass |
+
+The final test pass caught one real bug: after the replay day ended,
+control silently fell back to the live sensors, so the cooler and alarm
+could run while the OLED showed the summary. Fixed by holding the last
+replay hour.
 
 ## Status
 
@@ -229,7 +263,12 @@ while the Wokwi simulation runs.
 - [x] Day 5: OLED display + fault handling
 - [x] Day 6: energy meter vs plain thermostat (simulated 24 h weather replay)
 - [x] Day 7: MQTT telemetry
-- [ ] Day 8: v1.0 release
+- [x] Day 8: mode switch, final test pass, v1.0 release
+
+**Next (v2):** split the firmware into FreeRTOS tasks named after termite
+castes (workers sense, colony decides, a soldier watchdog guards, alates
+handle the network), PlatformIO, unit tests, GitHub Actions CI, and a real
+recorded greenhouse day instead of the synthetic one.
 
 ## License
 
