@@ -18,10 +18,6 @@ const uint8_t BUZZER_PIN = 25;
 const unsigned long COOLER_CHECK_MS = 30000;
 const float COOLER_MIN_DROP_C = 0.5;
 
-// --- Energy model (assumptions) ---
-const float COOLER_RATED_W = 1000.0;                              // assumed cooler power at 100%
-const float HOURS_PER_READING = SENSOR_INTERVAL_MS / 3600000.0;   // 2 s expressed in hours
-
 // --- PWM / LEDC ---
 const uint8_t  COOLER_LEDC_CHANNEL        = 0;
 const uint8_t  INLET_LEDC_CHANNEL         = 2;
@@ -60,6 +56,24 @@ const uint8_t FAULT_CONFIRM_READINGS   = 3;
 const float   FAULT_VENT_MIN_OUTDOOR_C = 10.0;
 const float   FAULT_VENT_MAX_OUTDOOR_C = 30.0;
 
+// --- Weather replay (synthetic hot summer day, hourly) ---
+const bool REPLAY_MODE = true;
+const uint8_t REPLAY_HOURS = 24;
+const uint8_t REPLAY_READINGS_PER_HOUR = 6;
+const float REPLAY_OUTDOOR_C[REPLAY_HOURS] = {
+  18.0, 17.5, 17.0, 16.5, 16.0, 16.0, 17.0, 19.0, 21.0, 23.5, 26.0, 28.0,
+  30.0, 31.0, 32.0, 32.0, 31.0, 29.0, 27.0, 25.0, 23.0, 21.0, 20.0, 19.0
+};
+const float REPLAY_INDOOR_C[REPLAY_HOURS] = {
+  21.0, 20.5, 20.0, 19.5, 19.0, 19.0, 20.0, 22.5, 25.0, 27.5, 29.5, 31.0,
+  32.5, 33.5, 34.0, 33.5, 32.5, 30.5, 28.5, 27.0, 25.5, 24.0, 23.0, 22.0
+};
+
+// --- Energy model (assumptions) ---
+const float COOLER_RATED_W = 1000.0;                              // assumed cooler power at 100%
+const float HOURS_PER_READING = REPLAY_MODE ? 1.0 / REPLAY_READINGS_PER_HOUR
+                                : SENSOR_INTERVAL_MS / 3600000.0;  // 2 s expressed in hours
+
 // --- Runtime state (changes while running) ---
 enum class CoolonyState { COMFORT, PASSIVE, ACTIVE, FAULT };
 CoolonyState  currentState     = CoolonyState::COMFORT;
@@ -75,6 +89,7 @@ float coolerWatchStartC = NAN;
 bool coolerSuspect = false;
 bool  thermostatCoolerOn = false;
 float thermostatEnergyWh = 0.0;
+uint16_t replayReadingIndex = 0;   // how many replay readings so far
 
 // --- Hardware objects ---
 DHT indoorSensor(INDOOR_DHT_PIN, DHTTYPE);
@@ -139,6 +154,15 @@ void loop() {
     float indoorHumidity = indoorSensor.readHumidity();
     float outdoorTemperature = outdoorSensor.readTemperature();
     float outdoorHumidity = outdoorSensor.readHumidity();
+    uint8_t replayHour = replayReadingIndex / REPLAY_READINGS_PER_HOUR;
+
+    if (REPLAY_MODE) {
+      if (replayHour < REPLAY_HOURS) {
+        indoorTemperature = REPLAY_INDOOR_C[replayHour];    // a. indoor array, slot replayHour
+        outdoorTemperature = REPLAY_OUTDOOR_C[replayHour ];
+        replayReadingIndex ++;
+      }
+    }
     if (isnan(indoorTemperature)) {
       if (indoorFailCount < FAULT_CONFIRM_READINGS) {
         indoorFailCount ++;
@@ -257,6 +281,9 @@ void loop() {
     }
     bool alarmActive = currentState == CoolonyState::FAULT || tempAlarm || coolerSuspect;
     ledcWrite(BUZZER_PIN, alarmActive ?  BUZZER_ON_DUTY : 0 );
+    Serial.print("hour: ");
+    Serial.print(replayHour);
+    Serial.print(" | ");
     printReading("indoor", indoorTemperature, indoorHumidity);
     Serial.print(" | ");
     printReading("outdoor", outdoorTemperature, outdoorHumidity);
