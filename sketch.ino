@@ -236,6 +236,10 @@ void loop() {
         replayReadingIndex++;
       } else {
         replayFinished = true;
+        // day over: hold the last replay hour, so live sensor values can't
+        // drive the cooler or alarm behind the DAY DONE screen
+        indoorTemperature = REPLAY_INDOOR_C[REPLAY_HOURS - 1];
+        outdoorTemperature = REPLAY_OUTDOOR_C[REPLAY_HOURS - 1];
       }
     }
 
