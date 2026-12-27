@@ -343,7 +343,7 @@ v2 adds three fields to the same message:
 connect to `broker.hivemq.com`, and subscribe to `coolony/x7k2qp/#`
 while the Wokwi simulation runs.
 
-![Coolony status messages arriving in the HiveMQ web client (v1.0)](docs/images/hivemq-telemetry.png)
+![Coolony v2 status messages in the HiveMQ web client, including uptime, reboots and reset reason](docs/images/v2-hivemq-telemetry.png)
 
 - **Cooling never depends on the network.** All Wi-Fi and MQTT work runs
   in the Alates task; if there is no Wi-Fi at all, Coolony logs a
@@ -431,7 +431,8 @@ and pull request, and checks that the watchdog test hook is off.
 ### Manual checks in Wokwi
 
 v1.0 passed these checks in Wokwi before release. The v2 firmware is
-being checked in the Wokwi VS Code extension; so far check 7 has passed.
+being checked in the Wokwi VS Code extension; so far checks 7 and 11
+have passed, and check 8 has passed for publishing.
 
 | # | Test | v1.0 | v2 |
 |---|---|---|---|
@@ -442,7 +443,7 @@ being checked in the Wokwi VS Code extension; so far check 7 has passed.
 | 5 | Indoor sensor unplugged: 2 readings held, then FAULT, fast beep, recovery on reconnect | pass | not yet run |
 | 6 | Wrong Wi-Fi name: warning, offline control continues | pass | not yet run |
 | 7 | REPLAY full day: 7576.47 vs 11000.00 Wh, 31.1% saved (matches hand calculation), DAY DONE on the OLED | pass | pass |
-| 8 | MQTT: JSON arrives in the HiveMQ web client, reconnects after drops | pass | not yet run |
+| 8 | MQTT: JSON arrives in the HiveMQ web client, reconnects after drops | pass | publish pass, reconnect not yet tested |
 
 Checks for features new in v2:
 
@@ -450,14 +451,16 @@ Checks for features new in v2:
 |---|---|---|
 | 9 | `SIMULATE_HANG 1`: heartbeat warning, watchdog reset, `Reboots: 1`, safe state after reset | not yet run |
 | 10 | OLED shows `Up …  Reboots: 0` after a normal start | not yet run |
-| 11 | MQTT JSON contains `uptimeS`, `reboots` and `resetReason` | not yet run |
+| 11 | MQTT JSON contains `uptimeS`, `reboots` and `resetReason` | pass |
 | 12 | Soldier's stack report: every task keeps well over 512 bytes free | not yet run |
 | 13 | Both DHT22 sensors read reliably with Wi-Fi on (250 ms spacing) | not yet run |
 
 ## Known limitations
 
-- **Only partly verified in Wokwi (v2):** the replay day (check 7)
-  passes; checks 1-6 and 8-13 have not been run yet. Until they have,
+- **Only partly verified in Wokwi (v2):** the replay day (check 7) and
+  the new MQTT fields (check 11) pass, and MQTT publishing works (check 8),
+  but reconnecting after a drop is not yet tested; checks 1-6, 9, 10, 12
+  and 13 have not been run yet. Until they have,
   the stack sizes and the 250 ms DHT22 spacing are reasoned starting
   values, not measured ones.
 - **Public broker:** no login and no encryption, so anyone can read or
