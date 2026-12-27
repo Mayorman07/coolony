@@ -59,7 +59,7 @@ const float   FAULT_VENT_MAX_OUTDOOR_C = 30.0;
 // --- Weather replay (synthetic hot summer day, hourly) ---
 const bool REPLAY_MODE = true;
 const uint8_t REPLAY_HOURS = 24;
-const uint8_t REPLAY_READINGS_PER_HOUR = 1;
+const uint8_t REPLAY_READINGS_PER_HOUR = 6;
 const float REPLAY_OUTDOOR_C[REPLAY_HOURS] = {
   18.0, 17.5, 17.0, 16.5, 16.0, 16.0, 17.0, 19.0, 21.0, 23.5, 26.0, 28.0,
   30.0, 31.0, 32.0, 32.0, 31.0, 29.0, 27.0, 25.0, 23.0, 21.0, 20.0, 19.0
