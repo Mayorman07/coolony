@@ -33,8 +33,13 @@ const uint8_t BUZZER_LEDC_CHANNEL = 4;
 const uint32_t BUZZER_FREQ_HZ = 2000;
 const uint8_t BUZZER_PWM_RESOLUTION_BITS = 8;
 const uint8_t BUZZER_ON_DUTY = 128;
-const uint32_t BEEP_PERIOD_MS = 1000;   // one beep cycle
-const uint32_t BEEP_ON_MS = 150;        // sound part of each cycle
+const uint32_t FAULT_BEEP_PERIOD_MS = 400;    // high priority: fast
+const uint32_t FAULT_BEEP_ON_MS = 200;
+const uint32_t HEAT_BEEP_PERIOD_MS = 1000;    // medium priority
+const uint32_t HEAT_BEEP_ON_MS = 150;
+const uint32_t COOLER_BEEP_PERIOD_MS = 3000;  // low priority: slow reminder
+const uint32_t COOLER_BEEP_ON_MS = 150;
+
 
 
 // --- Display (SSD1306, I2C) ---
@@ -346,7 +351,22 @@ void loop() {
       drawStatus(indoorTemperature, outdoorTemperature, ventsOpen);
     }
   }
-  bool beepOn = alarmActive && (millis() % BEEP_PERIOD_MS < BEEP_ON_MS);
+    // alarm beep pattern: the most urgent alarm wins
+  uint32_t beepPeriodMs = 0;
+  uint32_t beepOnMs = 0;
+  if (currentState == CoolonyState::FAULT) {
+    beepPeriodMs = FAULT_BEEP_PERIOD_MS;
+    beepOnMs = FAULT_BEEP_ON_MS;
+  } else if (tempAlarm) {
+    beepPeriodMs = HEAT_BEEP_PERIOD_MS;
+    beepOnMs = HEAT_BEEP_ON_MS;
+  } else if (coolerSuspect) {
+    beepPeriodMs = COOLER_BEEP_PERIOD_MS;
+    beepOnMs = COOLER_BEEP_ON_MS;
+  }
+
+  // alarmActive first: && short-circuits, so % never sees a 0 period
+  bool beepOn = alarmActive && (millis() % beepPeriodMs < beepOnMs);
   ledcWrite(BUZZER_PIN, beepOn ? BUZZER_ON_DUTY : 0);
 }
 
