@@ -297,7 +297,9 @@ sensor values can't drive the cooler behind the summary screen.
 | Coolony | 7.58 kWh |
 | **Saving** | **31.1% (simulated)** |
 
-v1.0 measured this in Wokwi (7576.47 vs 11000.00 Wh). In v2 a **golden
+v1.0 measured this in Wokwi (7576.47 vs 11000.00 Wh). The v2 firmware
+reproduces the same result in Wokwi (7576.47 vs 11000.00 Wh, 31.1%
+saved), as the screenshot above shows. In v2 a **golden
 unit test** replays the same day through the extracted logic and must
 reproduce those numbers, so a refactor cannot quietly change the result.
 
