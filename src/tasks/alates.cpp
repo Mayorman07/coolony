@@ -13,6 +13,7 @@
 
 #include "colony_logic.h"
 #include "config.h"
+#include "health.h"
 #include "serial_log.h"
 #include "shared.h"
 #include "tasks/tasks.h"
@@ -26,6 +27,9 @@ void alatesSetup() {
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   mqttClient.setKeepAlive(MQTT_KEEPALIVE_S);
   mqttClient.setSocketTimeout(MQTT_SOCKET_TIMEOUT_S);
+  if (!mqttClient.setBufferSize(MQTT_BUFFER_SIZE)) {
+    logLine("WARNING: MQTT buffer of %u bytes could not be allocated", MQTT_BUFFER_SIZE);
+  }
 }
 
 void alatesTask(void* /*parameter*/) {
@@ -104,6 +108,9 @@ static void publishStatus(const ColonyStatus& status) {
   doc["alarm"] = status.alarm;
   doc["energyWh"] = status.energyWh;
   doc["thermoWh"] = status.thermoWh;
+  doc["uptimeS"] = uptimeSeconds();
+  doc["reboots"] = rebootCount();
+  doc["resetReason"] = resetReasonName();
 
   // serializeJson() silently truncates, so check the size first
   char payload[MQTT_PAYLOAD_SIZE];
