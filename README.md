@@ -22,16 +22,18 @@ To watch Coolony live from another device, see [Telemetry (MQTT)](#telemetry-mqt
 
 ## Why termites?
 
-Some African termites (*Macrotermes*) build mounds that ventilate
-themselves without any power. Daily swings between hot days and cool
-nights drive air through tunnels and porous walls, so the nest breathes
-for free ([King et al., PNAS 2015](https://doi.org/10.1073/pnas.1423242112)).
-Architect Mick Pearce borrowed the idea for the
+Termite mounds can ventilate the nest without any power. Measuring
+mounds of *Odontotermes obesus* in India,
+[King, Ocko & Mahadevan (PNAS 2015)](https://doi.org/10.1073/pnas.1423242112)
+found that the mound's structure turns the daily swing in outside
+temperature into airflow: air moves through the mound and carries CO₂
+out of the nest, driven by that temperature cycle alone. Architect Mick
+Pearce drew on termite mounds for the
 [Eastgate Centre](https://en.wikipedia.org/wiki/Eastgate_Centre,_Harare)
-in Harare, Zimbabwe, which reportedly uses under 10% of the energy of a
-conventional building its size.
+in Harare, Zimbabwe.
 
-Coolony uses the same order of operations for a greenhouse:
+Coolony borrows the principle for a greenhouse: use a free temperature
+difference before spending power.
 
 - **Passive first:** compares indoor and outdoor temperature. If outside
   is cooler, it opens a low inlet vent and a high chimney vent, so hot
@@ -87,7 +89,7 @@ the Wokwi simulation.
 ## Vents (servos)
 
 The inlet and chimney always move together: airflow needs both a low
-opening and a high one (the stack effect, as in a termite mound).
+opening and a high one (the stack effect).
 
 - **Closed = 0° (500 µs pulse), open = ~90° (1500 µs pulse).** These
   pulse widths were calibrated against the Wokwi servo, which spans
