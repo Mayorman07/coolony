@@ -71,14 +71,17 @@ struct GlitchFilter {
 
 // --- Cooler plausibility check ---
 
-// If the cooler has been running for COOLER_CHECK_MS and indoor has not
-// dropped by at least COOLER_MIN_DROP_C, the cooler is suspect (open door,
-// broken fan, loose cable). Re-checked every COOLER_CHECK_MS while it runs;
-// cleared as soon as the cooler is off.
+// The cooler is suspect (open door, broken fan, loose cable) if it was at
+// full duty (COOLER_FULL_DUTY) for the whole COOLER_CHECK_MS window and
+// indoor did not fall at all over that window (flat or rising). A cooler
+// holding the room steady at partial power, or one that only reached full
+// power during the window, is never flagged. Re-checked every
+// COOLER_CHECK_MS while it runs; cleared as soon as the cooler is off.
 struct CoolerCheck {
   bool running = false;
   uint32_t startMs = 0;
   float startC;
+  bool fullDutyAllWindow = false;  // every update in the current window was at full duty
   bool suspect = false;
 
   CoolerCheck();

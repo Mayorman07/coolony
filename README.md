@@ -7,8 +7,10 @@ passive airflow comes first; active cooling only kicks in when it has to.
 
 > **v2**: the v1.0 controller rebuilt as an embedded firmware project:
 > PlatformIO, FreeRTOS tasks, task watchdog, unit tests and CI. The
-> control behaviour is the same as v1.0. Simulated in Wokwi, no physical
-> hardware yet. v1.0 (a single Arduino sketch) is at tag
+> control behaviour is the same as v1.0, except for a stricter
+> [cooler plausibility check](#fault-handling-and-alarms) that no longer
+> flags a healthy cooler running at partial power. Simulated in Wokwi,
+> no physical hardware yet. v1.0 (a single Arduino sketch) is at tag
 > [`v1.0.0`](https://github.com/Mayorman07/coolony/tree/v1.0.0).
 
 ## Contents
@@ -247,9 +249,13 @@ sensor shows `Out: ERR` without hiding the indoor reading.
 
   Soldier plays the pattern on its own 10 ms tick, independent of the
   2 s control cycle.
-- **Cooler plausibility check:** if the cooler has been on for 30 s and
-  indoor hasn't dropped by at least 0.5 °C, Coolony raises the alarm and
-  shows `CHECK!` on the display (open door, broken fan, loose cable).
+- **Cooler plausibility check:** if the cooler has been at full power for
+  the whole last 30 s and indoor has not fallen at all (flat or rising),
+  Coolony raises the alarm and shows `CHECK!` on the display (open door,
+  broken fan, loose cable). A cooler holding the room steady at partial
+  power, or one that has only just reached full power, is not flagged.
+  (v1.0 flagged any running cooler whose room fell by less than 0.5 °C
+  in 30 s.)
   The 30 s window is shortened for simulation; a real greenhouse would
   use around 30 minutes.
 
@@ -406,7 +412,7 @@ test/test_colony_logic/   Unity unit tests and the golden replay test
 
 ### Unit tests
 
-`pio test -e native` runs 45 Unity tests against `lib/colony_logic` on
+`pio test -e native` runs 49 Unity tests against `lib/colony_logic` on
 the host:
 
 - every state transition, including each hysteresis edge
@@ -416,7 +422,9 @@ the host:
 - vent rules, including the FAULT rule (outdoor valid and 10–30 °C)
 - a NaN outdoor reading counts as "not cooler"
 - heat alarm on at 32 °C, off at 31 °C
-- cooler plausibility check, including the `millis()` wrap-around
+- cooler plausibility check: partial power never flagged; flagged only
+  after a whole window at full power with indoor flat or rising;
+  `millis()` wrap-around
 - beep priority FAULT > heat > cooler check, and beep timing
 - energy meters, shadow thermostat and replay clock
 - **golden test:** the full replay day must give 7576.47 Wh vs
@@ -441,7 +449,7 @@ have passed, and check 8 has passed for publishing.
 | 1 | LIVE, indoor 24 °C: COMFORT, vents closed, cooler off | pass | not yet run |
 | 2 | LIVE, indoor 28 °C, outdoor 20 °C: PASSIVE, vents open, cooler off | pass | not yet run |
 | 3 | LIVE, indoor 33 °C, outdoor 35 °C: ACTIVE, cooler 100%, heat beep | pass | not yet run |
-| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED | pass | not yet run |
+| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED (v2: only at full power, e.g. indoor ≥ 32 °C held steady) | pass | not yet run |
 | 5 | Indoor sensor unplugged: 2 readings held, then FAULT, fast beep, recovery on reconnect | pass | not yet run |
 | 6 | Wrong Wi-Fi name: warning, offline control continues | pass | not yet run |
 | 7 | REPLAY full day: 7576.47 vs 11000.00 Wh, 31.1% saved (matches hand calculation), DAY DONE on the OLED | pass | pass |

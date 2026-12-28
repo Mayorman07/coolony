@@ -246,35 +246,72 @@ void test_heat_alarm_keeps_value_on_nan() {
 // Cooler plausibility check
 // ---------------------------------------------------------------------------
 
-void test_cooler_suspect_when_no_drop_after_check_window() {
+// Only a cooler at full duty whose room did not fall over the window is
+// suspect. PARTIAL_DUTY is any duty above 0 and below COOLER_FULL_DUTY.
+static const uint8_t PARTIAL_DUTY = 200;
+
+// Runs the cooler at `duty` for one full check window, starting at startC
+// and ending at endC, and returns the check's state at the end.
+static CoolerCheck runCheckWindow(uint8_t duty, float startC, float endC) {
   CoolerCheck check;
-  check.update(200, 33.0f, 1000);
-  check.update(200, 33.0f, 1000 + COOLER_CHECK_MS - 1);
+  check.update(duty, startC, 0);
+  check.update(duty, endC, COOLER_CHECK_MS);
+  return check;
+}
+
+void test_cooler_partial_power_flat_is_ok() {
+  // the false positive being fixed: holding the room steady at partial power
+  TEST_ASSERT_FALSE(runCheckWindow(PARTIAL_DUTY, 30.0f, 30.0f).suspect);
+}
+
+void test_cooler_partial_power_rising_is_ok() {
+  // still ramping up towards full power, not maxed out yet
+  TEST_ASSERT_FALSE(runCheckWindow(PARTIAL_DUTY, 30.0f, 30.5f).suspect);
+}
+
+void test_cooler_full_power_flat_is_suspect() {
+  CoolerCheck check;
+  check.update(COOLER_FULL_DUTY, 33.0f, 1000);
+  check.update(COOLER_FULL_DUTY, 33.0f, 1000 + COOLER_CHECK_MS - 1);
   TEST_ASSERT_FALSE(check.suspect);  // window not over yet
-  check.update(200, 33.0f, 1000 + COOLER_CHECK_MS);
+  check.update(COOLER_FULL_DUTY, 33.0f, 1000 + COOLER_CHECK_MS);
   TEST_ASSERT_TRUE(check.suspect);
 }
 
-void test_cooler_ok_when_temperature_drops_enough() {
+void test_cooler_full_power_rising_is_suspect() {
+  TEST_ASSERT_TRUE(runCheckWindow(COOLER_FULL_DUTY, 33.0f, 33.5f).suspect);
+}
+
+void test_cooler_full_power_falling_is_ok() {
+  TEST_ASSERT_FALSE(runCheckWindow(COOLER_FULL_DUTY, 33.0f, 32.5f).suspect);
+  // any real fall counts as working, not only drops of 0.5 °C or more
+  TEST_ASSERT_FALSE(runCheckWindow(COOLER_FULL_DUTY, 33.0f, 32.9f).suspect);
+}
+
+void test_cooler_reaching_full_only_at_window_end_is_ok() {
+  // partial duty for most of the window, full power only on the last update:
+  // it has not had a window at full power yet, so a flat room is not judged
   CoolerCheck check;
-  check.update(200, 33.0f, 0);
-  check.update(200, 32.5f, COOLER_CHECK_MS);  // exactly the minimum drop
+  check.update(PARTIAL_DUTY, 33.0f, 0);
+  check.update(PARTIAL_DUTY, 33.0f, COOLER_CHECK_MS / 3);
+  check.update(PARTIAL_DUTY, 33.0f, 2 * COOLER_CHECK_MS / 3);
+  check.update(COOLER_FULL_DUTY, 33.0f, COOLER_CHECK_MS);
   TEST_ASSERT_FALSE(check.suspect);
 }
 
 void test_cooler_check_restarts_window_and_can_clear() {
   CoolerCheck check;
-  check.update(200, 33.0f, 0);
-  check.update(200, 33.0f, COOLER_CHECK_MS);
+  check.update(COOLER_FULL_DUTY, 33.0f, 0);
+  check.update(COOLER_FULL_DUTY, 33.0f, COOLER_CHECK_MS);
   TEST_ASSERT_TRUE(check.suspect);
-  check.update(200, 32.0f, 2 * COOLER_CHECK_MS);  // dropped 1 °C in the next window
+  check.update(COOLER_FULL_DUTY, 32.0f, 2 * COOLER_CHECK_MS);  // fell 1 °C in the next window
   TEST_ASSERT_FALSE(check.suspect);
 }
 
 void test_cooler_off_clears_suspect() {
   CoolerCheck check;
-  check.update(200, 33.0f, 0);
-  check.update(200, 33.0f, COOLER_CHECK_MS);
+  check.update(COOLER_FULL_DUTY, 33.0f, 0);
+  check.update(COOLER_FULL_DUTY, 33.0f, COOLER_CHECK_MS);
   TEST_ASSERT_TRUE(check.suspect);
   check.update(0, 33.0f, COOLER_CHECK_MS + 2000);
   TEST_ASSERT_FALSE(check.suspect);
@@ -284,8 +321,8 @@ void test_cooler_off_clears_suspect() {
 void test_cooler_check_survives_millis_wrap() {
   CoolerCheck check;
   uint32_t start = 0xFFFFFFFFu - 1000u;
-  check.update(200, 33.0f, start);
-  check.update(200, 33.0f, start + COOLER_CHECK_MS);  // wraps past zero
+  check.update(COOLER_FULL_DUTY, 33.0f, start);
+  check.update(COOLER_FULL_DUTY, 33.0f, start + COOLER_CHECK_MS);  // wraps past zero
   TEST_ASSERT_TRUE(check.suspect);
 }
 
@@ -503,8 +540,12 @@ int main() {
   RUN_TEST(test_heat_alarm_hysteresis);
   RUN_TEST(test_heat_alarm_keeps_value_on_nan);
 
-  RUN_TEST(test_cooler_suspect_when_no_drop_after_check_window);
-  RUN_TEST(test_cooler_ok_when_temperature_drops_enough);
+  RUN_TEST(test_cooler_partial_power_flat_is_ok);
+  RUN_TEST(test_cooler_partial_power_rising_is_ok);
+  RUN_TEST(test_cooler_full_power_flat_is_suspect);
+  RUN_TEST(test_cooler_full_power_rising_is_suspect);
+  RUN_TEST(test_cooler_full_power_falling_is_ok);
+  RUN_TEST(test_cooler_reaching_full_only_at_window_end_is_ok);
   RUN_TEST(test_cooler_check_restarts_window_and_can_clear);
   RUN_TEST(test_cooler_off_clears_suspect);
   RUN_TEST(test_cooler_check_survives_millis_wrap);

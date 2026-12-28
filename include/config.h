@@ -34,6 +34,7 @@ constexpr uint8_t  INLET_LEDC_CHANNEL         = 2;
 constexpr uint8_t  CHIMNEY_LEDC_CHANNEL       = 3;
 constexpr uint32_t COOLER_PWM_FREQ_HZ         = 5000;
 constexpr uint8_t  COOLER_PWM_RESOLUTION_BITS = 8;
+constexpr uint8_t  COOLER_FULL_DUTY           = 255;   // 100 % at 8-bit resolution
 constexpr uint32_t SERVO_PWM_FREQ_HZ          = 50;
 constexpr uint8_t  SERVO_PWM_RESOLUTION_BITS  = 14;
 constexpr uint32_t SERVO_PERIOD_US            = 20000;
@@ -74,7 +75,6 @@ constexpr uint8_t  FAULT_CONFIRM_READINGS   = 3;      // bad readings in a row b
 constexpr float    FAULT_VENT_MIN_OUTDOOR_C = 10.0f;  // FAULT: vents open only if outdoor
 constexpr float    FAULT_VENT_MAX_OUTDOOR_C = 30.0f;  // is valid and within this range
 constexpr uint32_t COOLER_CHECK_MS          = 30000;  // simulated; a real greenhouse would use ~30 min
-constexpr float    COOLER_MIN_DROP_C        = 0.5f;   // expected drop within COOLER_CHECK_MS
 
 // --- Weather replay (synthetic hot summer day, hourly) ---
 constexpr uint8_t REPLAY_HOURS             = 24;

@@ -144,8 +144,10 @@ float GlitchFilter::filter(float rawC) {
 CoolerCheck::CoolerCheck() : startC(NAN) {}
 
 void CoolerCheck::update(uint8_t duty, float indoorC, uint32_t nowMs) {
+  const bool atFullDuty = duty >= COOLER_FULL_DUTY;
   if (duty == 0) {
     running = false;
+    fullDutyAllWindow = false;
     suspect = false;
     return;
   }
@@ -153,11 +155,19 @@ void CoolerCheck::update(uint8_t duty, float indoorC, uint32_t nowMs) {
     running = true;
     startMs = nowMs;
     startC = indoorC;
-  } else if (nowMs - startMs >= COOLER_CHECK_MS) {  // unsigned: safe across millis() wrap
+    fullDutyAllWindow = atFullDuty;  // a new window starts with this reading
+    return;
+  }
+
+  fullDutyAllWindow = fullDutyAllWindow && atFullDuty;  // one partial reading spoils the window
+  if (nowMs - startMs >= COOLER_CHECK_MS) {  // unsigned: safe across millis() wrap
     float dropC = startC - indoorC;
-    suspect = dropC < COOLER_MIN_DROP_C;
+    // Partial-power equilibrium is healthy; only a maxed-out cooler that still can't pull the room down is suspect.
+    suspect = fullDutyAllWindow && dropC <= 0.0f;
+    // next window starts at this reading
     startMs = nowMs;
     startC = indoorC;
+    fullDutyAllWindow = atFullDuty;
   }
 }
 
