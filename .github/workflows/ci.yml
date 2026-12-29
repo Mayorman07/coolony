@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # The watchdog test hook must never ship enabled.
+      - name: Check SIMULATE_HANG is off
+        run: |
+          if ! grep -Eq '^#define SIMULATE_HANG 0$' include/config.h; then
+            echo "::error file=include/config.h::SIMULATE_HANG must be 0 in committed code"
+            exit 1
+          fi
+
+      # Python 3.13: the pinned pioarduino platform's Python dependencies
+      # do not all have wheels for newer versions yet.
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0
+
+      - name: Unit tests (native)
+        run: pio test -e native
+
+      - name: Build firmware (esp32dev)
+        run: pio run -e esp32dev

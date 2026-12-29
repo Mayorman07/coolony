@@ -1,5 +1,17 @@
-.vscode/
+# PlatformIO build output and local editor settings
 .pio/
+.vscode/
 build/
+
+# Python
+__pycache__/
+*.pyc
+
+# Agent and assistant files: never committed
+.claude/
+CLAUDE.md
+AGENTS.md
+
+# OS files
 .DS_Store
 Thumbs.db
