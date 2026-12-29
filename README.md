@@ -30,7 +30,7 @@ passive airflow comes first; active cooling only kicks in when it has to.
 
 ## Try it
 
-- **v2 (this branch):** build with PlatformIO and run it in the
+- **v2:** build with PlatformIO and run it in the
   [Wokwi for VS Code](https://docs.wokwi.com/vscode/getting-started)
   extension. See [Build, test and simulate](#build-test-and-simulate).
 - **v1.0 in the browser:** the
@@ -441,15 +441,16 @@ and pull request, and checks that the watchdog test hook is off.
 ### Manual checks in Wokwi
 
 v1.0 passed these checks in Wokwi before release. The v2 firmware is
-being checked in the Wokwi VS Code extension; so far checks 7 and 11
-have passed, and check 8 has passed for publishing.
+being checked in the Wokwi VS Code extension; so far checks 4, 7, 9, 10
+and 11 have passed, check 8 has passed for publishing, and the rest are
+still to run.
 
 | # | Test | v1.0 | v2 |
 |---|---|---|---|
 | 1 | LIVE, indoor 24 °C: COMFORT, vents closed, cooler off | pass | not yet run |
 | 2 | LIVE, indoor 28 °C, outdoor 20 °C: PASSIVE, vents open, cooler off | pass | not yet run |
 | 3 | LIVE, indoor 33 °C, outdoor 35 °C: ACTIVE, cooler 100%, heat beep | pass | not yet run |
-| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED (v2: only at full power, e.g. indoor ≥ 32 °C held steady) | pass | not yet run |
+| 4 | Cooler on 30 s without cooling: `CHECK!` on the OLED (v2: only at full power, e.g. indoor ≥ 32 °C held steady) | pass | pass |
 | 5 | Indoor sensor unplugged: 2 readings held, then FAULT, fast beep, recovery on reconnect | pass | not yet run |
 | 6 | Wrong Wi-Fi name: warning, offline control continues | pass | not yet run |
 | 7 | REPLAY full day: 7576.47 vs 11000.00 Wh, 31.1% saved (matches hand calculation), DAY DONE on the OLED | pass | pass |
@@ -459,20 +460,19 @@ Checks for features new in v2:
 
 | # | Test | v2 |
 |---|---|---|
-| 9 | `SIMULATE_HANG 1`: heartbeat warning, watchdog reset, `Reboots: 1`, safe state after reset | not yet run |
-| 10 | OLED shows `Up …  Reboots: 0` after a normal start | not yet run |
+| 9 | `SIMULATE_HANG 1`: heartbeat warning, watchdog reset, `Reboots: 1`, safe state after reset | pass |
+| 10 | OLED shows `Up …  Reboots: 0` after a normal start | pass |
 | 11 | MQTT JSON contains `uptimeS`, `reboots` and `resetReason` | pass |
 | 12 | Soldier's stack report: every task keeps well over 512 bytes free | not yet run |
 | 13 | Both DHT22 sensors read reliably with Wi-Fi on (250 ms spacing) | not yet run |
 
 ## Known limitations
 
-- **Only partly verified in Wokwi (v2):** the replay day (check 7) and
-  the new MQTT fields (check 11) pass, and MQTT publishing works (check 8),
-  but reconnecting after a drop is not yet tested; checks 1-6, 9, 10, 12
-  and 13 have not been run yet. Until they have,
-  the stack sizes and the 250 ms DHT22 spacing are reasoned starting
-  values, not measured ones.
+- **Only partly verified in Wokwi (v2):** checks 4, 7, 9, 10 and 11
+  pass, and MQTT publishing works (check 8), but reconnecting after a
+  drop is not yet tested; checks 1-3, 5, 6, 12 and 13 have not been run
+  yet. Until they have, the stack sizes and the 250 ms DHT22 spacing are
+  reasoned starting values, not measured ones.
 - **Public broker:** no login and no encryption, so anyone can read or
   write the topic. Fine for demo data; a real deployment would use a
   private broker with TLS (port 8883) and credentials.
@@ -513,7 +513,7 @@ confirms whether that is enough.
 - [x] FreeRTOS caste tasks (Workers, Colony, Soldier, Alates)
 - [x] Task watchdog, heartbeats, reset reason and reboot counter
 - [x] GitHub Actions CI
-- [ ] Manual Wokwi checks for v2 (see [Testing](#manual-checks-in-wokwi))
+- [ ] Remaining manual Wokwi checks for v2 (see [Testing](#manual-checks-in-wokwi))
 
 **Planned (v2.1):**
 
